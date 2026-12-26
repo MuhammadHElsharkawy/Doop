@@ -4,6 +4,9 @@
 /dist/
 /node_modules/
 /playwright-report/
+/output/playwright/
+/e2e/**/dist/
+**/*disposable-profile/
 /test-results/
 /coverage/
 *.log
