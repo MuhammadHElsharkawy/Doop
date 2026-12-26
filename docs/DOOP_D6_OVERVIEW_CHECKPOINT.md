@@ -6,7 +6,7 @@
 
 These decisions supersede earlier layout examples for Overview. The owner authorized the compact shared forms and the deviations from the original board. Final visual acceptance and verification of the integrated candidate remain open.
 
-- Use Emerald throughout the shared identity, with Light, Dark and System appearance. Respect legacy preference data, deliberately assigned habit colors, priority colors, overdue dates and status semantics. Preserve the greeting, local date, Account and desktop Quick Actions. The serif greeting targets 72, 60, 48 and 38 CSS pixels across descending viewport widths. Let long names and Arabic text reflow.
+- Use Emerald throughout the shared identity, with Light, Dark and System appearance. Respect legacy preference data, deliberately assigned habit colors, priority colors, overdue dates and status semantics. Preserve the greeting, local date, direct mobile Settings access and desktop Quick Actions. The serif greeting targets 72, 60, 48 and 38 CSS pixels across descending viewport widths. Let long names and Arabic text reflow.
 - Keep three Daily Summary columns. Show **Tasks**, **Habits** and **Focus**, with descriptive accessible labels, aligned values, and 16px desktop or 14px mobile icons. Show the actual duration and enabled goal together, for example **1h 25m of 2h**. Hide the goal when disabled. Preserve meaningful recorded durations.
 - The Tasks ratio counts non-deleted tasks due on the local day, including ones completed earlier. The panel shows all pending tasks. One overdue and one due today can therefore show two rows and **0 of 1**. Habits use actual date completions and eligible habits. Focus uses verified time for the day.
 - Top-align the independently sized task and habit panels. Let short lists determine height. Keep access to all rows with long-list scrolling under persistent headings on desktop and continuous page scrolling on mobile. Preserve 84px clearance after the last mobile habit row. The previous equal-height panel treatment is superseded.
@@ -14,6 +14,10 @@ These decisions supersede earlier layout examples for Overview. The owner author
 - Preserve habit eligibility, actual weekly counts above target, progress rings and Undo. Open measurable logging directly in a dialog or mobile sheet. Quick additions and a custom amount increment the total. Edit Total replaces it for the selected date. Keep the draft on failed writes.
 - Quick Actions show **Task**, **Habit**, **Focus** or **مهمة**, **عادة**, **التركيز** with descriptive accessible names. Focus opens the destination without starting or interrupting a session.
 - Share the creation forms across entry points. Task creation pairs title and Add, defaults to Medium, places expected sessions beside due date and collapses Tags and Description. Habit creation pairs icon and name, offers Yes/No and Measurable, puts Target beside Unit, and exposes selected weekdays or flexible days per week under Custom. Localize the live goal summary. Collapse Description and Start date, default to local today and reveal invalid fields. Preserve the edit workflows.
+
+## Mobile Settings access
+
+**Product-owner-approved Penpot deviation for mobile Overview.** Replace the Account icon and intermediate Local workspace menu with the existing Settings gear in the same 44px header target. A tap, Enter or Space opens the existing Settings sheet directly. Use **Settings** in English and **الإعدادات** in Arabic. The sheet keeps its local-storage explanation. Dismiss Quick Actions on opening and return focus to the gear after closing. Preserve the desktop sidebar, other destinations, storage and appearance controls. This decision supersedes the mobile Overview account-menu board. D6 awaits review and D7 stays on hold.
 
 ## Bundled habit icon registry
 

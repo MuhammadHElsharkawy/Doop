@@ -714,14 +714,16 @@ test('keeps the Overview draft on failure and logs each quick add once', async (
   await expect(trigger).toBeFocused();
 });
 
-test('dismisses and switches the mobile popovers without losing keyboard focus', async ({
+test('opens mobile Settings directly and restores focus after Quick Actions', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/overview');
-  const account = page.getByRole('button', { name: 'Account', exact: true });
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  const sheet = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await expect(page.locator('#workspace-account')).toHaveCount(0);
+  await expect(settings).toHaveAttribute('aria-haspopup', 'dialog');
   const create = overviewActions(page);
-  const accountPanel = page.locator('#workspace-account');
   const createPanel = page.locator('#overview-create');
   await create.press('Enter');
   await expect(createPanel).toBeVisible();
@@ -739,21 +741,50 @@ test('dismisses and switches the mobile popovers without losing keyboard focus',
   await expect(createPanel).toBeHidden();
   await expect(create).toBeFocused();
   await expect(create.locator('.mobile-plus')).toBeVisible();
-  await account.click();
-  await expect(accountPanel).toBeVisible();
   await create.click();
-  await expect(accountPanel).toBeHidden();
   await expect(createPanel).toBeVisible();
-  await account.click();
+  await settings.click();
   await expect(createPanel).toBeHidden();
-  await expect(accountPanel).toBeVisible();
-  await page.locator('main header time').click({ position: { x: 10, y: 6 } });
-  await expect(accountPanel).toBeHidden();
-  await account.press('Enter');
-  await accountPanel
-    .getByRole('button', { name: 'Close Account menu' })
-    .click();
-  await expect(account).toBeFocused();
+  await expect(sheet).toBeVisible();
+  const close = sheet.getByRole('button', { name: 'Close', exact: true });
+  await expect(close).toBeFocused();
+  await expect(
+    sheet.getByText(/keeps your workspace in this browser/),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeFocused();
+
+  await create.press('Enter');
+  await settings.press('Space');
+  await expect(createPanel).toBeHidden();
+  await expect(close).toBeFocused();
+  await close.press('Enter');
+  await expect(settings).toBeFocused();
+  await expect(page).toHaveURL(/\/overview$/);
+});
+
+test('opens mobile Settings from the Arabic Overview header at 320px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/overview');
+  await expect(page.getByText('No pending tasks today.')).toBeVisible();
+  await write(
+    page,
+    {},
+    {},
+    { language: 'ar', appearance: 'system', theme: 'emerald' },
+  );
+  await page.reload();
+  const gear = page.getByRole('button', { name: 'الإعدادات', exact: true });
+  await gear.click();
+  const dialog = page.getByRole('dialog', { name: 'الإعدادات', exact: true });
+  await expect(
+    dialog.getByRole('button', { name: 'إغلاق', exact: true }),
+  ).toBeFocused();
+  await expect(dialog.getByText(/في هذا المتصفح على هذا الجهاز/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(gear).toBeFocused();
 });
 
 test('updates due-today task and focus totals at local midnight while preserving stored dates', async ({

@@ -14,54 +14,64 @@
     <span class="wordmark" lang="en" dir="ltr">
       <app-icon name="brand" />Doop
     </span>
-    <button
-      #accountButton
-      type="button"
-      class="icon-button account-trigger"
-      [attr.aria-label]="text().account"
-      popovertarget="workspace-account"
-    >
-      <app-icon name="account" />
-    </button>
-    <div
-      #accountPanel
-      id="workspace-account"
-      class="shell-popover account-panel"
-      popover
-    >
-      <div class="account-heading">
-        <div>
-          <p class="font-semibold">{{ text().localWorkspace }}</p>
-          <p class="text-sm text-muted">{{ text().localWorkspaceStorage }}</p>
+    @if (overviewRoute()) {
+      <button
+        #mobileSettings
+        type="button"
+        class="icon-button header-trigger settings-trigger"
+        [attr.aria-label]="text().settings"
+        aria-haspopup="dialog"
+        (click)="
+          settingsRequested.set(true); settingsDialog.open(mobileSettings, main)
+        "
+      >
+        <app-icon name="settings" />
+      </button>
+    } @else {
+      <button
+        #accountButton
+        type="button"
+        class="icon-button header-trigger account-trigger"
+        [attr.aria-label]="text().account"
+        popovertarget="workspace-account"
+      >
+        <app-icon name="account" />
+      </button>
+      <div
+        #accountPanel
+        id="workspace-account"
+        class="shell-popover account-panel"
+        popover
+      >
+        <div class="account-heading">
+          <div>
+            <p class="font-semibold">{{ text().localWorkspace }}</p>
+            <p class="text-sm text-muted">{{ text().localWorkspaceStorage }}</p>
+          </div>
+          <button
+            type="button"
+            class="icon-button"
+            [attr.aria-label]="text().closeAccount"
+            (click)="accountPanel.hidePopover(); accountButton.focus()"
+          >
+            <app-icon name="close" />
+          </button>
         </div>
         <button
           type="button"
-          class="icon-button"
-          [attr.aria-label]="text().closeAccount"
-          (click)="accountPanel.hidePopover(); accountButton.focus()"
+          class="shell-popover-action"
+          aria-haspopup="dialog"
+          (click)="
+            accountPanel.hidePopover();
+            settingsRequested.set(true);
+            settingsDialog.open(accountButton, main)
+          "
         >
-          <app-icon [name]="overviewRoute() ? 'account-close' : 'close'" />
-        </button>
-      </div>
-      <button
-        type="button"
-        class="shell-popover-action"
-        aria-haspopup="dialog"
-        (click)="
-          accountPanel.hidePopover();
-          settingsRequested.set(true);
-          settingsDialog.open(accountButton, main)
-        "
-      >
-        @if (overviewRoute()) {
-          {{ text().settings }}
-          <app-icon class="account-chevron" name="account-chevron" />
-        } @else {
           <app-icon name="settings" />
           {{ text().settings }}
-        }
-      </button>
-    </div>
+        </button>
+      </div>
+    }
   </header>
 
   <div class="sidebar">

@@ -478,7 +478,7 @@
     --arabic-greeting-size: 2.25rem;
     display: block;
     padding-block: 0;
-    /* Reserve the inline end for the shell's Account button. */
+    /* Reserve the inline end for the shell's Settings button. */
     padding-inline-end: 3.5rem;
     border: 0;
   }
