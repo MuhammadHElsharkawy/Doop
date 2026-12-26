@@ -1,27 +1,35 @@
 import { expect, test } from '@playwright/test';
+import { readNativeTasks } from './task-native';
+import {
+  overviewActions,
+  taskRowAction,
+  taskRowInvoker,
+} from './shell-actions';
 
 test('creates from Overview, completes and undoes, and manages the same task from Tasks', async ({
   page,
 }) => {
   await page.goto('/');
-  const add = page.getByRole('button', { name: 'Add task' });
+  const add = overviewActions(page);
   await add.press('Enter');
+  const newTask = page.getByRole('button', { name: 'New Task' });
+  await expect(newTask).toBeEnabled();
+  await newTask.press('Enter');
   const create = page.getByRole('dialog', { name: 'Add task' });
   const title = create.getByLabel('Task title');
   await expect(title).toBeFocused();
-  await expect(create.getByLabel('Priority')).toHaveValue('medium');
+  await expect(create.getByRole('radio', { name: 'Medium' })).toBeChecked();
   await title.fill('   ');
-  await create.getByRole('button', { name: 'Save task' }).click();
+  await create.getByRole('button', { name: 'Add task' }).click();
   await expect(title).toHaveAttribute('aria-invalid', 'true');
   await expect(title).toBeFocused();
   await title.fill('Read project notes');
   await create.getByLabel('Due date').fill('2000-01-02');
-  await create.getByLabel('Expected focus sessions').fill('3');
-  await create.getByRole('button', { name: 'Save task' }).click();
+  await create.getByRole('button', { name: 'Add task' }).click();
   await expect(create).toBeHidden();
   await expect(add).toBeFocused();
   await expect(page).toHaveURL(/\/overview$/);
-  const preview = page.getByRole('region', { name: 'Today’s tasks' });
+  const preview = page.getByRole('region', { name: 'Today’s Tasks' });
   await expect(
     preview.getByRole('heading', { name: 'Read project notes' }),
   ).toBeVisible();
@@ -44,42 +52,44 @@ test('creates from Overview, completes and undoes, and manages the same task fro
     summary.getByText('0 of 0', { exact: true }).first(),
   ).toBeVisible();
 
-  await page.getByRole('link', { name: 'View all tasks' }).click();
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Tasks', exact: true })
+    .click();
   await expect(page).toHaveURL(/\/tasks$/);
-  await expect(page.getByText('0 of 3 focus sessions')).toBeVisible();
-  const editTrigger = page.getByRole('button', {
-    name: 'Edit · Read project notes',
-  });
+  const editTrigger = await taskRowAction(page, 'Edit', 'Read project notes');
   await editTrigger.click();
   const edit = page.getByRole('dialog', { name: 'Edit task' });
   await expect(edit.getByLabel('Due date')).toHaveValue('2000-01-02');
   await edit.getByLabel('Priority').selectOption('high');
+  await edit.getByLabel('Expected focus sessions').fill('3');
   await edit.getByLabel('Task title').fill('Read project brief');
   await edit.getByRole('button', { name: 'Save task' }).click();
   await expect(edit).toBeHidden();
+  await expect(page.getByText('0 of 3 focus sessions')).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Edit · Read project brief' }),
+    await taskRowInvoker(page, 'Edit', 'Read project brief'),
   ).toBeFocused();
 
-  await page.getByLabel('Filter').selectOption('overdue');
+  await page.getByLabel('Filter', { exact: true }).selectOption('overdue');
   await page.getByLabel('Sort by').selectOption('priority');
   await page.reload();
-  await expect(page.getByLabel('Filter')).toHaveValue('overdue');
+  await expect(page.getByLabel('Filter', { exact: true })).toHaveValue(
+    'overdue',
+  );
   await expect(page.getByLabel('Sort by')).toHaveValue('priority');
   await expect(page.locator('time')).toHaveAttribute('datetime', '2000-01-02');
   await page
     .getByRole('button', { name: 'Mark complete · Read project brief' })
     .click();
   await expect(page.getByText('No tasks match this filter.')).toBeVisible();
-  await page.getByLabel('Filter').selectOption('completed');
+  await page.getByLabel('Filter', { exact: true }).selectOption('completed');
   await page
     .getByRole('button', { name: 'Reopen · Read project brief' })
     .click();
-  await page.getByLabel('Filter').selectOption('all');
+  await page.getByLabel('Filter', { exact: true }).selectOption('all');
 
-  const remove = page.getByRole('button', {
-    name: 'Delete · Read project brief',
-  });
+  const remove = await taskRowAction(page, 'Delete', 'Read project brief');
   await remove.click();
   const confirmation = page.getByRole('dialog', { name: 'Delete task' });
   await expect(
@@ -87,8 +97,10 @@ test('creates from Overview, completes and undoes, and manages the same task fro
   ).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(confirmation).toBeHidden();
-  await expect(remove).toBeFocused();
-  await remove.click();
+  await expect(
+    await taskRowInvoker(page, 'Delete', 'Read project brief'),
+  ).toBeFocused();
+  await (await taskRowAction(page, 'Delete', 'Read project brief')).click();
   await confirmation.getByRole('button', { name: 'Delete task' }).click();
   await expect(page.getByText('Task deleted.')).toBeVisible();
   await page.reload();
@@ -96,28 +108,9 @@ test('creates from Overview, completes and undoes, and manages the same task fro
     page.getByText('Add a task to start planning your work.'),
   ).toBeVisible();
 
-  const tombstone = await page.evaluate(
-    () =>
-      new Promise<boolean>((resolve, reject) => {
-        const request = indexedDB.open('doop-workspace');
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const db = request.result;
-          const result = db.transaction('tasks').objectStore('tasks').getAll();
-          result.onsuccess = () => {
-            resolve(
-              result.result.length === 1 && result.result[0].deletedAt !== null,
-            );
-            db.close();
-          };
-          result.onerror = () => {
-            db.close();
-            reject(result.error);
-          };
-        };
-      }),
-  );
-  expect(tombstone).toBe(true);
+  const storedTasks = await readNativeTasks(page);
+  expect(storedTasks).toHaveLength(1);
+  expect(storedTasks[0].deletedAt).toEqual(expect.any(String));
 });
 
 test('keeps a draft after a failed write and saves it on retry', async ({
@@ -138,12 +131,12 @@ test('keeps a draft after a failed write and saves it on retry', async ({
   await page.getByRole('button', { name: 'Add task' }).click();
   const form = page.getByRole('dialog', { name: 'Add task' });
   await form.getByLabel('Task title').fill('Keep the draft');
-  await form.getByRole('button', { name: 'Save task' }).click();
+  await form.getByRole('button', { name: 'Add task' }).click();
   await expect(form.getByRole('alert')).toContainText(
     'Your changes are still here',
   );
   await expect(form.getByLabel('Task title')).toHaveValue('Keep the draft');
-  await form.getByRole('button', { name: 'Save task' }).click();
+  await form.getByRole('button', { name: 'Add task' }).click();
   await expect(form).toBeHidden();
   await expect(
     page.getByRole('heading', { name: 'Keep the draft' }),
@@ -166,7 +159,8 @@ test('uses the Arabic RTL form and displays the same saved calendar day', async 
   });
   await page.goto('/overview');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await page.getByRole('button', { name: 'إضافة مهمة' }).click();
+  await overviewActions(page).click();
+  await page.getByRole('button', { name: 'مهمة جديدة' }).click();
   const dialog = page.getByRole('dialog', { name: 'إضافة مهمة' });
   await expect(dialog.getByLabel('عنوان المهمة')).toBeFocused();
   if (isMobile) {
@@ -177,8 +171,7 @@ test('uses the Arabic RTL form and displays the same saved calendar day', async 
   }
   await dialog.getByLabel('عنوان المهمة').fill('مراجعة الدرس');
   await dialog.getByLabel('تاريخ الاستحقاق').fill('2000-01-02');
-  await dialog.getByLabel('جلسات التركيز المتوقعة').fill('٢');
-  await dialog.getByRole('button', { name: 'حفظ المهمة' }).click();
+  await dialog.getByRole('button', { name: 'إضافة مهمة' }).click();
   await expect(page.getByText('مراجعة الدرس', { exact: true })).toBeVisible();
   const today = page.getByRole('region', { name: 'مهام اليوم' });
   await expect(today.locator('time')).toHaveAttribute('datetime', '2000-01-02');
@@ -189,4 +182,12 @@ test('uses the Arabic RTL form and displays the same saved calendar day', async 
         document.documentElement.clientWidth,
     ),
   ).toBe(true);
+  await page.goto('/tasks');
+  await (await taskRowAction(page, 'تعديل', 'مراجعة الدرس')).click();
+  const edit = page.getByRole('dialog', { name: 'تعديل المهمة' });
+  await edit.getByLabel('جلسات التركيز المتوقعة').fill('٢');
+  await edit.getByRole('button', { name: 'حفظ المهمة' }).click();
+  await expect(edit).toBeHidden();
+  await (await taskRowAction(page, 'تعديل', 'مراجعة الدرس')).click();
+  await expect(edit.getByLabel('جلسات التركيز المتوقعة')).toHaveValue('2');
 });

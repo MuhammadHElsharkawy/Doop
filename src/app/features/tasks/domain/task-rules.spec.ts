@@ -13,6 +13,49 @@ import {
   validateTaskDraft,
 } from './task-rules';
 
+import {
+  countDistinctCompletedTasks,
+  type TaskEvent,
+} from '../../../core/workspace-v6/task-activity';
+
+it('validates editable metadata within portable limits and deduplicates tag lines', () => {
+  const fields = {
+    title: ' Task ',
+    priority: 'medium',
+    dueDate: '',
+    expectedSessions: '',
+    description: ' Notes ',
+    tags: 'Work\n Planning\nWork',
+  };
+  expect(validateTaskDraft(fields)).toMatchObject({
+    valid: true,
+    draft: { description: 'Notes', tags: ['Work', 'Planning'] },
+  });
+  expect(
+    validateTaskDraft({
+      ...fields,
+      description: 'a'.repeat(4097),
+      tags: 'x'.repeat(65),
+    }),
+  ).toEqual({ valid: false, invalid: ['description', 'tags'] });
+});
+
+it('counts distinct completed tasks in the inclusive event-date range', () => {
+  const events = [
+    { taskId: 'a', transition: 'completed', date: day('2026-06-01') },
+    { taskId: 'a', transition: 'reopened', date: day('2026-06-01') },
+    { taskId: 'a', transition: 'completed', date: day('2026-06-02') },
+    { taskId: 'b', transition: 'reopened', date: day('2026-06-02') },
+    { taskId: 'b', transition: 'completed', date: day('2026-06-03') },
+  ] as TaskEvent[];
+  expect(
+    countDistinctCompletedTasks(events, day('2026-06-01'), day('2026-06-02')),
+  ).toBe(1);
+  expect(
+    countDistinctCompletedTasks(events, day('2026-06-03'), day('2026-06-03')),
+  ).toBe(1);
+});
+
 function day(value: string) {
   if (!isLocalDate(value)) throw new Error('Invalid fixture date');
   return value;
@@ -70,7 +113,7 @@ it('filters and sorts tasks with due dates, priorities, and timestamps', () => {
   );
 });
 
-it('keeps at most five due, overdue, or undated pending tasks on Overview in priority groups', () => {
+it('includes all pending tasks on Overview in priority then due-date order', () => {
   const records = [
     task('overdue low', { dueDate: yesterday, priority: 'low' }),
     task('today high', { dueDate: today, priority: 'high' }),
@@ -87,10 +130,12 @@ it('keeps at most five due, overdue, or undated pending tasks on Overview in pri
   ];
   expect(selectTodayTasks(records, today).map(({ id }) => id)).toEqual([
     'overdue high',
-    'overdue low',
     'today high',
+    'future',
     'undated high',
     'undated medium',
+    'overdue low',
+    'undated low',
   ]);
 });
 

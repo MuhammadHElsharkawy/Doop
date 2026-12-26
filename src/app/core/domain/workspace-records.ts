@@ -9,6 +9,8 @@ interface HistoricalRecord {
 }
 
 export interface Task extends HistoricalRecord {
+  description?: string | null;
+  tags?: string[];
   title: string;
   priority: 'low' | 'medium' | 'high';
   dueDate: LocalDate | null;

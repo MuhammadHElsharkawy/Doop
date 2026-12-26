@@ -1,0 +1,72 @@
+<dialog
+  #picker
+  class="icon-picker"
+  aria-labelledby="icon-picker-heading"
+  (pointerup)="$event.target === picker && picker.close()"
+>
+  <div class="icon-content">
+    <div class="picker-header">
+      <h3 id="icon-picker-heading">{{ text().iconPicker }}</h3>
+      <button
+        type="button"
+        class="icon-button"
+        [attr.aria-label]="locale.text().close"
+        (click)="picker.close()"
+      >
+        <app-icon name="close" />
+      </button>
+    </div>
+    <div class="filters">
+      <input
+        #search
+        type="text"
+        inputmode="search"
+        dir="auto"
+        [placeholder]="text().search"
+        [attr.aria-label]="text().search"
+        autocomplete="off"
+        [value]="query()"
+        (input)="query.set(search.value); grid.scrollTop = 0"
+      />
+      <select
+        #filter
+        [attr.aria-label]="text().category"
+        [value]="category()"
+        (change)="category.set(filter.value); grid.scrollTop = 0"
+      >
+        <option value="all">{{ text().allIcons }}</option>
+        @for (group of groups; track group.id) {
+          <option [value]="group.id">{{ text()[group.id] }}</option>
+        }
+      </select>
+    </div>
+    <div
+      #grid
+      class="icon-grid"
+      role="group"
+      [attr.aria-label]="text().iconPicker"
+    >
+      @for (icon of results(); track icon; let index = $index) {
+        <button
+          type="button"
+          class="task-button"
+          [attr.tabindex]="tabStop() === icon ? 0 : -1"
+          [attr.aria-pressed]="selected() === icon"
+          [title]="text()[icon]"
+          [attr.aria-label]="text()[icon]"
+          (keydown)="navigate($event, index)"
+          (click)="picked.emit(icon); picker.close()"
+        >
+          <app-icon [name]="icon" />
+        </button>
+      } @empty {
+        <div class="empty">
+          <p role="status">{{ text().emptyIcons }}</p>
+          <button type="button" class="task-button" (click)="clear()">
+            {{ text().clearFilters }}
+          </button>
+        </div>
+      }
+    </div>
+  </div>
+</dialog>

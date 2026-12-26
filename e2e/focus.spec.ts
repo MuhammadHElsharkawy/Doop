@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFocus } from './focus-native';
 import { setTimeout as wait } from 'node:timers/promises';
 
 test('catches up after Chromium freezes the page lifecycle', async ({
@@ -16,6 +17,10 @@ test('catches up after Chromium freezes the page lifecycle', async ({
     return Number(minutes) * 60 + Number(seconds);
   };
   const before = await readSeconds();
+  test.skip(
+    page.context().browser()?.browserType().name() !== 'chromium',
+    'Chromium lifecycle fixture',
+  );
   const client = await page.context().newCDPSession(page);
   await client.send('Page.setWebLifecycleState', { state: 'frozen' });
   try {
@@ -27,7 +32,7 @@ test('catches up after Chromium freezes the page lifecycle', async ({
   await expect.poll(readSeconds).toBeLessThanOrEqual(before - 2);
 });
 
-test('recovers running and paused timers across navigation and refresh', async ({
+test('keeps the live timer across navigation and restores the paused timer after refresh', async ({
   page,
 }) => {
   await page.clock.install();
@@ -41,7 +46,6 @@ test('recovers running and paused timers across navigation and refresh', async (
   await page.clock.fastForward(60_000);
   await page.getByRole('link', { name: 'Overview' }).click();
   await page.getByRole('link', { name: 'Focus', exact: true }).click();
-  await page.reload();
   await expect(timer).toHaveText(/^\s*2[34]:/);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
@@ -74,33 +78,20 @@ test('finishes after skipped callbacks and recovers at the persisted deadline ex
     page.getByRole('button', { name: 'Pause', exact: true }),
   ).toBeVisible();
   await page.clock.fastForward(30 * 60_000);
-  await expect(page.getByText('Focus session complete')).toBeVisible();
+  await expect(
+    page.getByText('Focus session complete', { exact: true }),
+  ).toBeVisible();
   await page.goto('/overview');
   await page.getByRole('link', { name: 'Focus', exact: true }).click();
   await expect(page.getByRole('timer')).toHaveText('00:00');
-  await expect(page.getByText('Focus session complete')).toBeVisible();
+  await expect(
+    page.getByText('Focus session complete', { exact: true }),
+  ).toBeVisible();
   await page.reload();
-  await expect(page.getByText('Focus session complete')).toBeVisible();
-  const count = await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('doop-workspace');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      return await new Promise<number>((resolve, reject) => {
-        const request = db
-          .transaction('sessions')
-          .objectStore('sessions')
-          .count();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-    } finally {
-      db.close();
-    }
-  });
-  expect(count).toBe(2);
+  await expect(
+    page.getByText('Focus session complete', { exact: true }),
+  ).toBeVisible();
+  expect((await readFocus(page)).sessions).toHaveLength(2);
 });
 
 test('shows a localized Arabic timer and retains the idle state after a failed start', async ({
@@ -118,7 +109,7 @@ test('shows a localized Arabic timer and retains the idle state after a failed s
     const put = IDBObjectStore.prototype.put;
     let failed = false;
     IDBObjectStore.prototype.put = function (value, key) {
-      if (this.name === 'activeSession' && !failed) {
+      if (this.name === 'deviceLocal' && key === 'focus-runtime:1' && !failed) {
         failed = true;
         throw new DOMException('Full', 'QuotaExceededError');
       }

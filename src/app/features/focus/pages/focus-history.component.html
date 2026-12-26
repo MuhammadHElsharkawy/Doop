@@ -1,68 +1,72 @@
 <section class="task-list max-w-lg px-5 py-4" aria-labelledby="focus-goal">
   <h2 id="focus-goal" class="text-lg font-semibold">{{ text().goalTitle }}</h2>
-  @if (history.status() === 'loading') {
-    <p class="text-muted" role="status">{{ text().loading }}</p>
-  }
   @if (counts(); as today) {
     <dl class="my-2 flex flex-wrap gap-x-6 gap-y-2">
       <div>
         <dt class="text-sm text-muted">{{ text().focusTime }}</dt>
         <dd class="font-semibold">{{ formatDuration()(today.seconds) }}</dd>
       </div>
-      @if (goalReady()) {
-        <div>
-          <dt class="text-sm text-muted">{{ text().sessions }}</dt>
-          <dd class="font-semibold">
-            {{
-              text()
-                .of.replace('{count}', number(today.count))
-                .replace('{goal}', number(goal()))
-            }}
-          </dd>
-        </div>
-      }
     </dl>
-    @if (goalReady()) {
-      <app-focus-goal-progress [count]="today.count" [goal]="goal()" />
+    @if (goals.today()?.enabled) {
+      <p class="my-2">
+        {{ formatDuration()(today.verifiedMs / 1000) }} /
+        {{ formatDuration()(goal().targetMinutes * 60) }}
+      </p>
+      <progress
+        class="w-full"
+        [attr.aria-label]="goalText().progress"
+        [max]="goal().targetMinutes * 60"
+        [value]="today.verifiedMs / 1000"
+      ></progress>
     }
   }
-  @if (goalReady()) {
+  @if (goals.goals()) {
     <form
       class="mt-3 flex flex-wrap items-end gap-2"
       novalidate
-      (submit)="saveGoal($event, goalField)"
+      (submit)="saveGoal($event, goalField, enabled.checked)"
     >
+      <label class="flex min-h-11 w-full items-center gap-2">
+        <input #enabled type="checkbox" [checked]="goal().enabled" />{{
+          goalText().enable
+        }}
+      </label>
       <div class="task-field max-w-full">
-        <label for="daily-focus-goal">{{ text().dailyTarget }}</label>
+        <label for="daily-focus-goal">{{ goalText().minutes }}</label>
         <input
           #goalField
           id="daily-focus-goal"
           type="number"
-          min="1"
-          step="1"
+          min="15"
+          max="720"
+          step="15"
           class="w-32 max-w-full"
-          [value]="goal()"
+          [value]="goal().targetMinutes"
           [attr.aria-invalid]="goalFeedback() === 'invalidGoal'"
           [attr.aria-describedby]="
             goalFeedback() === 'invalidGoal' ? 'daily-focus-error' : null
           "
-          (input)="goalFeedback.set(null)"
         />
       </div>
-      <button class="task-button" type="submit" [attr.aria-disabled]="saving()">
+      <button class="task-button" type="submit" [disabled]="saving()">
         {{ text().saveGoal }}
       </button>
     </form>
-    @if (goalFeedback(); as feedback) {
-      @if (feedback === 'goalSaved') {
-        <p class="mt-2 text-sm text-muted" role="status">
-          {{ text()[feedback] }}
-        </p>
-      } @else {
-        <p id="daily-focus-error" class="mt-2 task-error" role="alert">
-          {{ text()[feedback] }}
-        </p>
-      }
+  } @else if (goals.error()) {
+    <p class="mt-2 task-error" role="alert">{{ text().goalError }}</p>
+    <button class="task-button" type="button" (click)="goals.refresh()">
+      {{ text().retryHistory }}
+    </button>
+  }
+  @if (goalFeedback(); as feedback) {
+    @if (feedback === 'goalSaved') {
+      <p class="mt-2 text-sm text-muted" role="status">
+        {{ text().goalSaved }}
+      </p>
+    } @else {
+      <p id="daily-focus-error" class="mt-2 task-error" role="alert">
+        {{ feedback === 'invalidGoal' ? goalText().invalid : text().goalError }}
+      </p>
     }
   }
 </section>
@@ -94,10 +98,23 @@
       </button>
     </div>
   </header>
-  @if (deleted()) {
+  @if (historyNotice(); as notice) {
     <p class="px-5 pb-3 text-sm text-muted" role="status">
-      {{ text().deleted }}
+      {{ text()[notice] }}
     </p>
+  }
+  @if (undo()) {
+    <button
+      class="task-button min-h-11 mx-5 mb-3"
+      type="button"
+      [attr.aria-disabled]="mutatingHistory()"
+      (click)="undoDelete()"
+    >
+      {{ text().undo }}
+    </button>
+  }
+  @if (undoError()) {
+    <p class="px-5 pb-3 task-error" role="alert">{{ text().undoError }}</p>
   }
   @if (history.status() === 'loading') {
     <p class="px-5 pb-4 text-muted" role="status">{{ text().loading }}</p>
@@ -115,6 +132,9 @@
       {{ date() ? text().emptyDate : text().empty }}
     </p>
   } @else {
+    @if (hasLegacyRows()) {
+      <p class="px-5 pb-3 text-sm text-muted">{{ text().timingLimit }}</p>
+    }
     <ul class="m-0 list-none p-0">
       @for (row of rows(); track row.id) {
         <li class="task-row flex-wrap">
@@ -128,6 +148,9 @@
               <p class="break-words">
                 <bdi>{{ title }}</bdi>
               </p>
+              @if (tasks.status() === 'ready' && taskUnavailable(row.taskId)) {
+                <p class="text-sm text-muted">{{ text().unavailableTask }}</p>
+              }
             }
             <p class="text-sm" [class.font-semibold]="row.status === 'partial'">
               {{ row.status === 'partial' ? text().partial : text().complete }}
@@ -163,15 +186,26 @@
               </div>
             </dl>
           </div>
-          <button
-            #trigger
-            type="button"
-            class="task-button"
-            (click)="openRemove(row, trigger)"
-            [attr.aria-label]="text().remove + ' · ' + recordedEnd(row)"
-          >
-            {{ text().remove }}
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button
+              #assign
+              type="button"
+              class="task-button min-h-11"
+              (click)="openAssign(row, assign)"
+              [attr.aria-label]="text().assignTask + ' · ' + recordedEnd(row)"
+            >
+              {{ text().assignTask }}
+            </button>
+            <button
+              #trigger
+              type="button"
+              class="task-button min-h-11"
+              (click)="openRemove(row, trigger)"
+              [attr.aria-label]="text().remove + ' · ' + recordedEnd(row)"
+            >
+              {{ text().remove }}
+            </button>
+          </div>
         </li>
       }
     </ul>
@@ -180,32 +214,90 @@
 
 <app-dialog
   #confirm
-  [heading]="text().confirm"
+  [heading]="assigning() ? text().assignTask : text().confirm"
   [closeLabel]="locale.text().close"
-  [busy]="deleting()"
+  [busy]="mutatingHistory()"
   (closed)="closed()"
 >
-  <p class="mb-4">{{ text().deleteDescription }}</p>
-  @if (deleteError()) {
-    <p role="alert" class="mb-4 task-error">{{ text().deleteError }}</p>
+  @if (assigning()) {
+    <div class="task-field mb-4">
+      <label for="history-task">{{ modeLabel().task }}</label>
+      <select
+        #historyTask
+        id="history-task"
+        [disabled]="mutatingHistory()"
+        (change)="taskChoice.set(historyTask.value)"
+      >
+        <option value="" [selected]="!taskChoice()">
+          {{ modeLabel().noTask }}
+        </option>
+        @if (selected(); as row) {
+          @if (taskUnavailable(row.taskId)) {
+            <option
+              [value]="row.taskId"
+              [selected]="taskChoice() === row.taskId"
+              disabled
+            >
+              {{ row.taskTitleSnapshot }}
+              @if (tasks.status() === 'ready') {
+                · {{ text().unavailableTask }}
+              }
+            </option>
+          }
+        }
+        @for (task of taskOptions(); track task.id) {
+          <option [value]="task.id" [selected]="taskChoice() === task.id">
+            {{ task.title }}
+          </option>
+        }
+      </select>
+      @if (tasks.status() === 'loading') {
+        <p class="text-sm text-muted" role="status">
+          {{ modeLabel().tasksLoading }}
+        </p>
+      } @else if (tasks.status() === 'error') {
+        <p class="text-sm task-error" role="alert">
+          {{ modeLabel().tasksError }}
+        </p>
+        <button class="task-button" type="button" (click)="tasks.retry()">
+          {{ modeLabel().retryTasks }}
+        </button>
+      }
+    </div>
+  } @else {
+    <p class="mb-4">{{ text().deleteDescription }}</p>
+  }
+  @if (historyError(); as error) {
+    <p role="alert" class="mb-4 task-error">{{ text()[error] }}</p>
   }
   <div class="flex flex-wrap gap-2">
     <button
       #cancel
       type="button"
       class="task-button"
-      [disabled]="deleting()"
+      [disabled]="mutatingHistory()"
       (click)="confirm.close()"
     >
       {{ text().cancel }}
     </button>
     <button
       type="button"
-      class="task-button task-danger"
-      [attr.aria-disabled]="deleting()"
-      (click)="remove()"
+      class="task-button"
+      [class.task-danger]="!assigning()"
+      [attr.aria-disabled]="
+        mutatingHistory() ||
+        historyError() === 'historyConflict' ||
+        (assigning() && (taskChoice() || null) === selected()?.taskId)
+      "
+      (click)="saveHistory()"
     >
-      {{ text().remove }}
+      {{
+        assigning()
+          ? historyError() === 'assignError'
+            ? text().retryTaskLink
+            : text().saveTaskLink
+          : text().remove
+      }}
     </button>
   </div>
 </app-dialog>

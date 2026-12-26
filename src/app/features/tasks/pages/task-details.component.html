@@ -1,0 +1,672 @@
+@let messages = text();
+<header class="details-header">
+  @if (!desktop()) {
+    <button type="button" class="task-button" (click)="closed.emit()">
+      {{ fromOverview() ? text().backToOverview : text().backToTasks }}
+    </button>
+  }
+  <h1 #heading id="task-details-heading" tabindex="-1">
+    {{ text().detailsHeading }}
+  </h1>
+  @if (desktop()) {
+    <button
+      type="button"
+      class="icon-button"
+      [attr.aria-label]="closeLabel()"
+      (click)="closed.emit()"
+    >
+      <app-icon name="close" />
+    </button>
+  }
+</header>
+
+@if (tasks.status() === 'loading') {
+  <p class="notice" role="status">{{ text().loading }}</p>
+} @else if (tasks.status() === 'error') {
+  <p class="notice" role="alert">{{ text().loadError }}</p>
+  <button type="button" class="task-button retry" (click)="tasks.retry()">
+    {{ text().retry }}
+  </button>
+} @else if (task(); as record) {
+  <div class="detail-title-row">
+    <h2 class="detail-title">
+      <bdi>{{ record.title }}</bdi>
+    </h2>
+    <button
+      #titleTrigger
+      type="button"
+      class="icon-button"
+      [attr.aria-label]="messages.editTitle"
+      [title]="messages.editTitle"
+      [attr.aria-expanded]="edit.title.opened()"
+      [attr.aria-controls]="
+        edit.title.opened() ? 'task-details-title-field' : null
+      "
+      [disabled]="edit.title.dirty()"
+      (click)="toggleField('title', record)"
+    >
+      <app-icon name="edit" />
+    </button>
+  </div>
+  @for (draft of edit.recovery(); track draft.id) {
+    @let isTitle = draft.field === 'title';
+    @let overlap = !sameTaskValue(draft.baseline, record[draft.field]);
+    <section
+      class="notice date-recovery"
+      [attr.aria-labelledby]="'task-draft-' + $index"
+    >
+      <h3 [id]="'task-draft-' + $index">
+        @if (isTitle) {
+          {{ messages.draftHeading }}
+        } @else {
+          {{ messages.propertyDraftHeading }} · {{ messages[draft.field] }}
+        }
+      </h3>
+      <p>
+        {{ isTitle ? messages.savedTitle : messages.savedPropertyValue }}
+        &middot;
+        <bdi>{{ valueLabel(draft.field, record[draft.field]) }}</bdi>
+      </p>
+      <p>
+        {{ isTitle ? messages.draftTitle : messages.draftPropertyValue }}
+        &middot;
+        <bdi>{{ valueLabel(draft.field, draft.input?.text) }}</bdi>
+      </p>
+      @if (overlap) {
+        <p role="status">
+          {{
+            isTitle ? messages.draftConflict : messages.propertyDraftConflict
+          }}
+        </p>
+      }
+      <div class="date-actions">
+        <button
+          type="button"
+          class="task-button"
+          [disabled]="edit.editor(draft.field).dirty() || edit.recoveryBusy()"
+          (click)="restore(draft, record)"
+        >
+          {{ overlap ? messages.reviewDraft : messages.restoreDraft }}
+        </button>
+        <button
+          type="button"
+          class="task-button"
+          [disabled]="edit.recoveryBusy()"
+          (click)="discardRecovered(draft)"
+        >
+          {{ messages.discardDraft }}
+        </button>
+      </div>
+    </section>
+  }
+  @if (edit.title.opened()) {
+    <div class="task-field title-editor">
+      <label class="sr-only" for="task-details-title-field">{{
+        messages.title
+      }}</label>
+      <input
+        #titleField
+        id="task-details-title-field"
+        type="text"
+        dir="auto"
+        required
+        [value]="edit.title.unconfirmed() ?? edit.title.value() ?? ''"
+        [disabled]="edit.title.blocked() || edit.recoveryBusy()"
+        [attr.aria-invalid]="edit.title.invalid() || null"
+        [attr.aria-describedby]="
+          edit.title.invalid() ? 'task-details-title-error' : null
+        "
+        (input)="stageTitle($event, titleField.value)"
+        (compositionstart)="edit.startTitleComposition()"
+        (compositionend)="edit.finishTitleComposition(titleField.value)"
+        (keydown)="handleTitleKey($event)"
+        (blur)="edit.confirmTitle()"
+      />
+      @if (edit.title.invalid()) {
+        <p id="task-details-title-error" class="task-error" role="alert">
+          {{ messages.titleError }}
+        </p>
+      }
+      @if (edit.title.reviewing()) {
+        <p role="status">{{ messages.draftReview }}</p>
+        <button
+          type="button"
+          class="task-button"
+          (click)="edit.confirmTitle(true)"
+        >
+          {{ messages.applyTitle }}
+        </button>
+      }
+      <div class="date-feedback" role="status">
+        @if (edit.title.phase() === 'saving') {
+          {{ messages.feedback.title.saving }}
+        } @else if (
+          edit.title.phase() === 'saved' &&
+          edit.title.unconfirmed() === undefined
+        ) {
+          {{ messages.feedback.title.saved }}
+        }
+        @if (edit.title.queued()) {
+          <span>{{ messages.feedback.title.queued }}</span>
+        }
+        @if (
+          edit.title.unconfirmed() !== undefined &&
+          !edit.title.invalid() &&
+          !edit.title.blocked()
+        ) {
+          <span>{{ messages.titlePending }}</span>
+        }
+      </div>
+    </div>
+  }
+  <dl class="property-list">
+    <div>
+      <dt>{{ text().statusLabel }}</dt>
+      <dd>{{ text()[record.status] }}</dd>
+    </div>
+    <div class="due-date-row">
+      <dt>{{ text().dueDate }}</dt>
+      <dd class="date-property">
+        @if (record.dueDate; as date) {
+          <time [attr.datetime]="date">{{ dateLabel(date) }}</time>
+        } @else {
+          {{ text().notSet }}
+        }
+        <button
+          #dateTrigger
+          type="button"
+          class="icon-button"
+          [attr.aria-label]="text().editDate"
+          [title]="text().editDate"
+          [attr.aria-expanded]="edit.date.opened()"
+          [attr.aria-controls]="
+            edit.date.opened() ? 'task-details-date-editor' : null
+          "
+          [disabled]="edit.date.dirty()"
+          (click)="toggleField('date', record)"
+        >
+          <app-icon name="edit" />
+        </button>
+      </dd>
+      @if (edit.date.opened()) {
+        <dd class="date-editor" id="task-details-date-editor">
+          <div class="task-field">
+            <label for="task-details-due-date">{{ text().dueDate }}</label>
+            <input
+              #dateField
+              id="task-details-due-date"
+              type="date"
+              [attr.lang]="language()"
+              [value]="edit.date.unconfirmed() ?? edit.date.value() ?? ''"
+              [disabled]="
+                edit.date.blocked() ||
+                edit.date.invalid() ||
+                edit.recoveryBusy()
+              "
+              [attr.aria-invalid]="edit.date.invalid() || null"
+              [attr.aria-describedby]="
+                edit.date.invalid() ? 'task-details-date-error' : null
+              "
+              (change)="
+                changeDate(dateField.value, dateField.validity.badInput)
+              "
+            />
+            @if (edit.date.invalid()) {
+              <p id="task-details-date-error" class="task-error" role="alert">
+                {{ text().dateError }}
+              </p>
+            }
+          </div>
+          <button
+            class="task-button"
+            type="button"
+            [disabled]="
+              edit.date.blocked() ||
+              (!(edit.date.unconfirmed() ?? edit.date.value()) &&
+                !edit.date.invalid())
+            "
+            (click)="changeDate('')"
+          >
+            {{ text().clearDate }}
+          </button>
+          @if (edit.date.reviewing()) {
+            <button
+              type="button"
+              class="task-button"
+              (click)="edit.date.confirm()"
+              [disabled]="
+                edit.date.blocked() ||
+                edit.date.invalid() ||
+                edit.recoveryBusy()
+              "
+            >
+              {{ messages.applyDraft }}
+            </button>
+          }
+        </dd>
+      }
+    </div>
+    <div>
+      <dt>{{ messages.priority }}</dt>
+      <dd class="date-property">
+        {{ messages[record.priority] }}
+        <button
+          #priorityTrigger
+          type="button"
+          class="icon-button"
+          [attr.aria-label]="messages.editPriority"
+          [title]="messages.editPriority"
+          [attr.aria-expanded]="edit.priority.opened()"
+          [attr.aria-controls]="
+            edit.priority.opened() ? 'task-details-priority-editor' : null
+          "
+          [disabled]="edit.priority.dirty()"
+          (click)="toggleField('priority', record)"
+        >
+          <app-icon name="edit" />
+        </button>
+      </dd>
+      @if (edit.priority.opened()) {
+        <dd class="date-editor" id="task-details-priority-editor">
+          <div class="task-field">
+            <label for="task-details-priority">{{ messages.priority }}</label>
+            <select
+              #priorityField
+              id="task-details-priority"
+              [disabled]="edit.priority.blocked() || edit.recoveryBusy()"
+              [attr.aria-invalid]="edit.priority.invalid() || null"
+              [attr.aria-describedby]="
+                edit.priority.invalid() ? 'task-details-priority-error' : null
+              "
+              (change)="changePriority(priorityField.value)"
+            >
+              @for (value of priorities; track value) {
+                <option
+                  [value]="value"
+                  [selected]="
+                    (edit.priority.unconfirmed() ?? edit.priority.value()) ===
+                    value
+                  "
+                >
+                  {{ messages[value] }}
+                </option>
+              }
+            </select>
+            @if (edit.priority.invalid()) {
+              <p
+                id="task-details-priority-error"
+                class="task-error"
+                role="alert"
+              >
+                {{ messages.priorityInvalid }}
+              </p>
+            }
+          </div>
+          @if (edit.priority.reviewing()) {
+            <button
+              type="button"
+              class="task-button"
+              (click)="edit.priority.confirm()"
+              [disabled]="edit.priority.blocked() || edit.recoveryBusy()"
+            >
+              {{ messages.applyDraft }}
+            </button>
+          }
+        </dd>
+      }
+    </div>
+    <div>
+      <dt>{{ messages.expectedSessions }}</dt>
+      <dd class="date-property">
+        {{
+          record.expectedSessions === null
+            ? messages.notSet
+            : numberFormat().format(record.expectedSessions)
+        }}
+        <button
+          #estimateTrigger
+          type="button"
+          class="icon-button"
+          [attr.aria-label]="messages.editEstimate"
+          [title]="messages.editEstimate"
+          [attr.aria-expanded]="edit.estimate.opened()"
+          [attr.aria-controls]="
+            edit.estimate.opened() ? 'task-details-estimate-editor' : null
+          "
+          [disabled]="edit.estimate.dirty()"
+          (click)="toggleField('estimate', record)"
+        >
+          <app-icon name="edit" />
+        </button>
+      </dd>
+      @if (edit.estimate.opened()) {
+        <dd class="date-editor" id="task-details-estimate-editor">
+          <form
+            class="task-field estimate-form"
+            (submit)="confirmEstimate($event)"
+          >
+            <label for="task-details-estimate">{{
+              messages.expectedSessions
+            }}</label>
+            <div class="estimate-controls">
+              <input
+                #estimateField
+                id="task-details-estimate"
+                type="text"
+                inputmode="numeric"
+                dir="auto"
+                [value]="
+                  edit.estimate.unconfirmed() ?? edit.estimate.value() ?? ''
+                "
+                [disabled]="edit.estimate.blocked() || edit.recoveryBusy()"
+                [attr.aria-invalid]="edit.estimate.invalid() || null"
+                [attr.aria-describedby]="
+                  edit.estimate.invalid()
+                    ? 'task-details-estimate-hint task-details-estimate-error'
+                    : 'task-details-estimate-hint'
+                "
+                (input)="edit.estimate.stageInput(estimateField.value)"
+              />
+              <button
+                type="submit"
+                class="task-button"
+                [disabled]="
+                  edit.estimate.blocked() ||
+                  edit.estimate.unconfirmed() === undefined
+                "
+              >
+                {{ messages.applyEstimate }}
+              </button>
+            </div>
+            <p id="task-details-estimate-hint" class="date-feedback">
+              {{ messages.estimateHint }}
+            </p>
+            <div class="date-feedback" role="status">
+              @if (edit.estimate.phase() === 'saving') {
+                {{ messages.feedback.estimate.saving }}
+              } @else if (
+                edit.estimate.phase() === 'saved' &&
+                edit.estimate.unconfirmed() === undefined
+              ) {
+                {{ messages.feedback.estimate.saved }}
+              }
+              @if (edit.estimate.queued()) {
+                <span>{{ messages.feedback.estimate.queued }}</span>
+              }
+            </div>
+            @if (edit.estimate.invalid()) {
+              <p
+                id="task-details-estimate-error"
+                class="task-error"
+                role="alert"
+              >
+                {{ messages.estimateInvalid }}
+              </p>
+            }
+          </form>
+        </dd>
+      }
+    </div>
+    <div>
+      <dt>{{ text().linkedSessions }}</dt>
+      <dd>
+        {{
+          actual() === null
+            ? text().unavailableValue
+            : numberFormat().format(actual()!)
+        }}
+      </dd>
+    </div>
+  </dl>
+  @for (key of textFields; track key) {
+    @let field = edit.editor(key);
+    <div class="task-field mt-3">
+      <div class="flex items-center justify-between gap-2">
+        <span>{{ messages[key] }}</span>
+        <button
+          class="task-button"
+          type="button"
+          [id]="'task-details-' + key + '-trigger'"
+          [attr.aria-label]="
+            key === 'description' ? messages.editDescription : messages.editTags
+          "
+          [attr.aria-expanded]="field.opened()"
+          [disabled]="field.dirty()"
+          (click)="toggleField(key, record)"
+        >
+          {{ messages.edit }}
+        </button>
+      </div>
+      @if (field.opened()) {
+        <label class="sr-only" [for]="'task-details-' + key + '-input'">{{
+          messages[key]
+        }}</label>
+        <textarea
+          #input
+          [id]="'task-details-' + key + '-input'"
+          rows="2"
+          dir="auto"
+          [value]="field.unconfirmed() ?? taskValueInput(field.value())"
+          [disabled]="field.blocked() || edit.recoveryBusy()"
+          [attr.aria-invalid]="field.invalid() || null"
+          [attr.aria-describedby]="
+            field.invalid() || key === 'tags'
+              ? 'task-details-' + key + '-hint'
+              : null
+          "
+          (input)="edit.stageText(key, input.value, $any($event).isComposing)"
+          (compositionend)="edit.stageText(key, input.value)"
+          (blur)="edit.confirmText(key)"
+          (keydown.control.enter)="edit.confirmText(key, true)"
+        ></textarea>
+        @if (field.invalid() || key === 'tags') {
+          <p
+            [id]="'task-details-' + key + '-hint'"
+            [attr.role]="field.invalid() ? 'alert' : null"
+          >
+            {{
+              field.invalid()
+                ? key === 'tags'
+                  ? messages.tagsError
+                  : messages.descriptionError
+                : messages.tagsHint
+            }}
+          </p>
+        }
+        @if (field.reviewing()) {
+          <button
+            type="button"
+            class="task-button"
+            (click)="edit.confirmText(key, true)"
+          >
+            {{ messages.applyDraft }}
+          </button>
+        }
+      } @else {
+        <bdi class="whitespace-pre-wrap break-words">{{
+          valueLabel(key, record[key])
+        }}</bdi>
+      }
+    </div>
+  }
+
+  @if (record.status === 'pending') {
+    <a
+      class="task-button task-primary focus-action"
+      routerLink="/focus"
+      [queryParams]="{ task: record.id }"
+    >
+      {{ text().focusOnTask }}
+    </a>
+  }
+} @else {
+  <p class="notice" role="status">{{ text().missingTask }}</p>
+}
+
+@if (edit.draftDiscarded()) {
+  <p role="status">
+    {{
+      edit.draftDiscarded() === 'title'
+        ? messages.draftDiscarded
+        : messages.propertyDraftDiscarded
+    }}
+  </p>
+}
+@if (edit.recoveryError() || edit.recoveryUnavailable()) {
+  <div class="notice date-recovery">
+    <p role="alert">
+      {{
+        edit.recoveryError() === 'title'
+          ? messages.draftError
+          : edit.recoveryError()
+            ? messages.propertyDraftError
+            : messages.draftUnavailable
+      }}
+    </p>
+    <button
+      type="button"
+      class="task-button"
+      [disabled]="edit.recoveryBusy()"
+      (click)="edit.reloadRecovery()"
+    >
+      {{ messages.reloadDrafts }}
+    </button>
+  </div>
+}
+@for (field of edit.fields; track field.field) {
+  @let editor = editorKey(field.field);
+  @let feedback = fieldFeedback(editor);
+  @if (field.session(); as session) {
+    @if (session.uncertain()) {
+      <div class="notice date-recovery">
+        <p role="status">
+          {{
+            editor === 'title'
+              ? messages.draftOutcomeUnknown
+              : messages.propertyDraftOutcomeUnknown
+          }}
+        </p>
+        <button
+          type="button"
+          class="task-button"
+          (click)="session.checkStatus()"
+        >
+          {{
+            editor === 'title'
+              ? messages.checkTitleSave
+              : messages.checkPropertySave
+          }}
+        </button>
+      </div>
+    } @else if (session.problem()) {
+      <div class="notice date-recovery">
+        <p [attr.role]="field.phase() === 'failed' ? 'status' : 'alert'">
+          {{
+            editor === 'title'
+              ? messages.draftNotKept
+              : messages.propertyDraftNotKept
+          }}
+        </p>
+        <button
+          type="button"
+          class="task-button"
+          (click)="session.retryCheckpoint()"
+        >
+          {{ messages.retryDraft }}
+        </button>
+      </div>
+    } @else if (
+      session.kept() && field.dirty() && !field.blocked() && !field.reviewing()
+    ) {
+      <p class="date-feedback" role="status">
+        {{
+          editor === 'title' ? messages.draftKept : messages.propertyDraftKept
+        }}
+      </p>
+    }
+  }
+
+  @if (editor !== 'title' && editor !== 'estimate') {
+    <div class="date-feedback" role="status">
+      @if (field.phase() === 'saving') {
+        {{ feedback.saving }}
+      } @else if (field.phase() === 'saved' && !field.invalid()) {
+        {{ feedback.saved }}
+      }
+      @if (field.queued()) {
+        <span>{{ feedback.queued }}</span>
+      }
+    </div>
+  }
+  @if (
+    field.phase() === 'failed' ||
+    field.blocked() ||
+    field.invalid() ||
+    field.unconfirmed() !== undefined
+  ) {
+    <div class="notice date-recovery">
+      @switch (field.phase()) {
+        @case ('failed') {
+          <p role="alert">{{ feedback.failed }}</p>
+        }
+        @case ('conflict') {
+          <p role="alert">{{ feedback.conflict }}</p>
+        }
+        @case ('missing') {
+          <p role="alert">{{ feedback.missing }}</p>
+        }
+        @case ('workspace') {
+          <p role="alert">{{ feedback.workspace }}</p>
+        }
+      }
+      @if (
+        editor === 'estimate' &&
+        field.unconfirmed() !== undefined &&
+        !field.blocked()
+      ) {
+        <p role="status">{{ messages.estimateUnconfirmed }}</p>
+      }
+      @if (
+        field.intended() !== undefined ||
+        (field.blocked() && field.unconfirmed() !== undefined)
+      ) {
+        <p>
+          {{ messages.selection }} &middot;
+          <bdi>{{ selectionLabel(field.field) }}</bdi>
+        </p>
+      }
+      <div class="date-actions">
+        @if (field.phase() === 'failed') {
+          <button
+            class="task-button"
+            type="button"
+            [disabled]="
+              field.invalid() ||
+              field.unconfirmed() !== undefined ||
+              field.session()?.uncertain()
+            "
+            (click)="field.retry()"
+          >
+            {{ feedback.retry }}
+          </button>
+        }
+        <button
+          class="task-button"
+          type="button"
+          [disabled]="field.phase() === 'saving'"
+          (click)="discardField(editor)"
+        >
+          {{ feedback.discard }}
+        </button>
+      </div>
+    </div>
+  }
+}
+@if (edit.waiting()) {
+  <div class="notice date-recovery">
+    <p role="status">{{ text().waitForDate }}</p>
+    <button class="task-button" type="button" (click)="edit.leaveWhileSaving()">
+      {{ text().leaveWhileSaving }}
+    </button>
+  </div>
+}

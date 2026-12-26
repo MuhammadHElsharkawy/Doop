@@ -1,4 +1,5 @@
-﻿import { expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { openSettings, settingsTrigger } from './shell-actions';
 
 test('navigates all destinations with keyboard and viewport-appropriate navigation', async ({
   page,
@@ -19,7 +20,7 @@ test('navigates all destinations with keyboard and viewport-appropriate navigati
   const main = page.getByRole('main');
   await expect(main).toBeFocused();
   await expect(
-    main.getByRole('heading', { name: 'Today’s tasks' }),
+    main.getByRole('heading', { name: 'Today’s Tasks' }),
   ).toBeVisible();
 
   const navigation = page.getByRole('navigation', { name: 'Main navigation' });
@@ -40,6 +41,20 @@ test('navigates all destinations with keyboard and viewport-appropriate navigati
     const link = navigation.getByRole('link', { name, exact: true });
     await link.press('Enter');
     await expect(link).toHaveAttribute('aria-current', 'page');
+    await expect(navigation.locator('[aria-current="page"]')).toHaveCount(1);
+    const icon = link.locator('svg use');
+    await expect(icon).toHaveAttribute(
+      'href',
+      'assets/doop-icons.svg#' + name.toLowerCase() + '-solid',
+    );
+    await expect
+      .poll(() =>
+        icon.evaluate((node) => (node as SVGGraphicsElement).getBBox().width),
+      )
+      .toBeGreaterThan(0);
+    await expect(
+      navigation.locator('a:not([aria-current]) svg use[href$="-solid"]'),
+    ).toHaveCount(0);
     await expect(main.getByRole('heading', { name, level: 1 })).toBeVisible();
     await expect(main).toBeFocused();
   }
@@ -65,7 +80,7 @@ test('navigates all destinations with keyboard and viewport-appropriate navigati
   expect(errors).toEqual([]);
 });
 
-test('applies all six themes, independent appearance, and persistent RTL preferences', async ({
+test('applies Light, Dark and live System appearance, with persistent RTL and dialog focus return', async ({
   page,
   isMobile,
 }) => {
@@ -81,8 +96,7 @@ test('applies all six themes, independent appearance, and persistent RTL prefere
       .getByRole('link', { name: 'Tasks', exact: true })
       .evaluate((link) => getComputedStyle(link).color);
   const darkBackground = await background();
-  const settings = page.getByRole('button', { name: 'Settings' });
-  await settings.press('Enter');
+  await openSettings(page, true);
 
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
@@ -98,22 +112,13 @@ test('applies all six themes, independent appearance, and persistent RTL prefere
     .evaluate((link) => link.focus());
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
 
-  const colors = new Set<string>();
-  for (const name of ['Emerald', 'Slate', 'Indigo', 'Teal', 'Rose', 'Amber']) {
-    await dialog.getByRole('radio', { name, exact: true }).check();
-    await expect(root).toHaveAttribute('data-theme', name.toLowerCase());
-    colors.add(
-      await page
-        .locator('nav a[aria-current="page"]')
-        .evaluate((link) => getComputedStyle(link).color),
-    );
-  }
-  expect(colors.size).toBe(6);
+  await expect(dialog.getByRole('radio', { name: 'System' })).toBeChecked();
+  await expect(dialog.getByRole('radio')).toHaveCount(5);
+  await expect(page.locator('[data-theme]')).toHaveCount(0);
 
   await dialog.getByRole('radio', { name: 'Light', exact: true }).check();
   await expect.poll(scheme).toBe('light');
   await expect.poll(background).not.toBe(darkBackground);
-  await expect(root).toHaveAttribute('data-theme', 'amber');
   await dialog.getByRole('radio', { name: 'Dark', exact: true }).check();
   await expect.poll(scheme).toBe('dark');
   await expect.poll(background).toBe(darkBackground);
@@ -129,12 +134,11 @@ test('applies all six themes, independent appearance, and persistent RTL prefere
   await expect(root).toHaveAttribute('lang', 'ar');
   await page.keyboard.press('Escape');
   await expect(arabicDialog).toBeHidden();
-  await expect(page.getByRole('button', { name: 'الإعدادات' })).toBeFocused();
+  await expect(settingsTrigger(page)).toBeFocused();
 
   await page.reload();
   await expect(root).toHaveAttribute('dir', 'rtl');
   await expect(root).toHaveAttribute('data-appearance', 'dark');
-  await expect(root).toHaveAttribute('data-theme', 'amber');
   await expect(page.getByRole('heading', { name: 'المهام' })).toBeVisible();
   await expect(page).toHaveTitle('المهام · Doop');
   const nav = page.getByRole('navigation', { name: 'التنقل الرئيسي' });
@@ -153,12 +157,12 @@ test('applies all six themes, independent appearance, and persistent RTL prefere
     ),
   ).toBe(true);
 
-  await page.getByRole('button', { name: 'الإعدادات' }).click();
+  await openSettings(page);
   await arabicDialog.getByRole('radio', { name: 'English' }).check();
   await expect(root).toHaveAttribute('dir', 'ltr');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
-  expect(await accent()).toBeTruthy();
+  await expect(settingsTrigger(page)).toBeFocused();
+  expect(await accent()).toBe('rgb(165, 220, 201)');
 });
 
 test('keeps settings usable when IndexedDB rejects preference writes', async ({
@@ -167,17 +171,23 @@ test('keeps settings usable when IndexedDB rejects preference writes', async ({
   await page.addInitScript(() => {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (record, key) {
-      if (this.name === 'metadata')
+      if (
+        this.name === 'control' &&
+        key === 'head' &&
+        record?.data?.settings?.preferences?.appearance === 'dark'
+      )
         throw new DOMException('Storage is unavailable', 'QuotaExceededError');
       return put.call(this, record, key);
     };
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('radio', { name: 'Slate', exact: true }).check();
-  await expect(dialog.getByRole('alert')).toContainText('Changes may be lost');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'slate');
+  await openSettings(page);
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await expect(
+    dialog.getByRole('alert').filter({ hasText: 'Changes may be lost' }),
+  ).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'dark');
   await page.keyboard.press('Escape');
   await expect(
     page

@@ -15,13 +15,14 @@ export const focusGoalMessages = {
 
 export function focusDurationFormatter(
   language: string,
+  unitDisplay: 'short' | 'narrow' = 'short',
 ): (seconds: number) => string {
   const units = (['hour', 'minute', 'second'] as const).map(
     (unit) =>
       new Intl.NumberFormat(language, {
         style: 'unit',
         unit,
-        unitDisplay: 'short',
+        unitDisplay,
       }),
   );
   return (seconds) => {

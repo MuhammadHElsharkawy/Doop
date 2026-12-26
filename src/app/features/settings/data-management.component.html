@@ -1,25 +1,24 @@
 <section aria-labelledby="settings-data">
   <h3 id="settings-data" class="font-semibold">{{ text().data }}</h3>
   <p class="mt-1 text-sm text-muted">{{ text().localOnly }}</p>
-  <p class="mt-1 text-sm text-muted">{{ text().backupGuidance }}</p>
-  <div class="mt-3 flex flex-wrap gap-2">
+  <div class="data-actions">
     <button
       type="button"
       class="task-button"
-      [attr.aria-disabled]="busy()"
+      [disabled]="busy()"
       (click)="export()"
     >
       {{ text().export }}
+      <app-icon name="download" />
     </button>
     <button
-      #importButton
       type="button"
       class="task-button"
-      [attr.aria-disabled]="busy()"
-      aria-haspopup="dialog"
-      (click)="!busy() && fileInput.click()"
+      [disabled]="busy()"
+      (click)="fileInput.click()"
     >
       {{ text().import }}
+      <app-icon name="upload" />
     </button>
     <input
       #fileInput
@@ -27,53 +26,257 @@
       type="file"
       accept=".json,application/json"
       [attr.aria-label]="text().file"
-      (change)="select(fileInput, importButton)"
+      (change)="select(fileInput)"
     />
     <button
       #clearButton
       type="button"
       class="task-button task-danger"
-      [attr.aria-disabled]="busy()"
       aria-haspopup="dialog"
-      (click)="clear(clearButton)"
+      [disabled]="busy() || !!pending() || protectedMode()"
+      (click)="prepare('clear', clearButton)"
     >
-      {{ text().clear }}
+      {{ copy().clear }}
+    </button>
+    <button
+      #factoryButton
+      type="button"
+      class="task-button task-danger"
+      aria-haspopup="dialog"
+      [disabled]="busy() || !!pending() || protectedMode()"
+      (click)="prepare('factory', factoryButton)"
+    >
+      {{ copy().factory }}
     </button>
   </div>
-  @if (reading()) {
-    <p class="mt-2 text-sm" role="status">{{ text().reading }}</p>
+  @if (input(); as backup) {
+    <section class="mt-4 space-y-2">
+      <h4 class="font-semibold">{{ copy().selected }}</h4>
+      <p class="text-sm">
+        {{ copy().counts }} · <bdi>{{ count(backup.model) }}</bdi>
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="task-button"
+          [disabled]="busy()"
+          (click)="downloadValidated()"
+        >
+          {{ copy().recoveryCopy }}
+        </button>
+        <button
+          #replaceButton
+          type="button"
+          class="task-button task-danger"
+          aria-haspopup="dialog"
+          [disabled]="busy() || !!pending() || protectedMode()"
+          (click)="prepare('replace', replaceButton)"
+        >
+          {{ copy().replace }}
+        </button>
+        <button
+          #mergeButton
+          type="button"
+          class="task-button"
+          aria-haspopup="dialog"
+          [disabled]="busy() || !!pending() || protectedMode()"
+          (click)="prepare('merge', mergeButton)"
+        >
+          {{ copy().merge }}
+        </button>
+      </div>
+    </section>
   }
-  @if (error(); as key) {
-    <p class="mt-2 task-error" role="alert">{{ text()[key] }}</p>
+  @if (protectedMode()) {
+    <p class="mt-2 task-error" role="alert">{{ copy().blocked }}</p>
+    <button type="button" class="task-button" (click)="retryStorage()">
+      {{ copy().storageRetry }}
+    </button>
   }
-  @if (feedback(); as key) {
-    <p class="mt-2 text-sm" role="status">{{ text()[key] }}</p>
+  @if (!plan()) {
+    @if (error(); as key) {
+      <p class="mt-2 task-error" role="alert">{{ copy()[key] }}</p>
+    }
+    @if (feedback(); as key) {
+      <p class="mt-2 text-sm" role="status">{{ copy()[key] }}</p>
+    }
+    @if (pending()) {
+      <button
+        type="button"
+        class="task-button"
+        [disabled]="busy()"
+        (click)="checkStatus()"
+      >
+        {{ copy().check }}
+      </button>
+    }
+    @if (busy()) {
+      <p class="mt-2 text-sm" role="status">{{ text().working }}</p>
+    }
   }
+  <p class="mt-4 text-sm text-muted">{{ copy().status }}</p>
 </section>
-
 <app-dialog
   #confirmation
-  [heading]="
-    action()?.kind === 'clear' ? text().confirmClear : text().confirmReplace
-  "
+  [heading]="copy()[plan()?.intent?.kind ?? 'clear']"
   [closeLabel]="locale.text().close"
   descriptionId="data-replacement-warning"
-  [busy]="working()"
-  (closed)="action.set(null)"
+  [busy]="busy()"
+  (closed)="plan.set(null)"
 >
-  @if (action(); as operation) {
-    @if (operation.kind === 'import') {
-      <p class="mb-2 break-all">
-        <bdi>{{ operation.fileName }}</bdi>
+  @if (plan(); as operation) {
+    @let kind = operation.intent.kind;
+    <p id="data-replacement-warning">{{ operationInfo(kind) }}</p>
+    @if (!coordinationAvailable) {
+      <p class="mt-2 task-error" role="status">
+        {{ copy().coordinationUnavailable }}
       </p>
-      <p id="data-replacement-warning">{{ text().replaceWarning }}</p>
-    } @else {
-      <p id="data-replacement-warning">{{ text().clearWarning }}</p>
     }
-    @if (changeError()) {
-      <p class="mt-2 task-error" role="alert">{{ text().changeError }}</p>
+    <p class="mt-2 text-sm">{{ copy().counts }}</p>
+    <p class="text-sm">
+      {{ copy().current }} · <bdi>{{ count(operation.snapshot.model) }}</bdi>
+    </p>
+    @if (kind === 'clear' || kind === 'factory') {
+      <button
+        type="button"
+        class="task-button my-3"
+        [disabled]="busy()"
+        (click)="export()"
+      >
+        {{ text().export }}
+      </button>
+      <label class="mt-2 block text-sm">
+        {{ copy().confirmation }}
+        <input
+          #confirmText
+          type="text"
+          autocomplete="off"
+          dir="ltr"
+          class="task-input mt-1 block"
+          [value]="typedConfirmation()"
+          [disabled]="busy()"
+          (input)="typedConfirmation.set(confirmText.value)"
+        />
+      </label>
+    } @else if (input(); as backup) {
+      <p class="text-sm">
+        {{ copy().imported }} · <bdi>{{ count(backup.model) }}</bdi>
+      </p>
+      @if (operation.emptyException) {
+        <p class="mt-2 text-sm">{{ copy().empty }}</p>
+      } @else if (externalAvailable) {
+        <button
+          type="button"
+          class="task-button mt-3"
+          [disabled]="busy() || stale()"
+          (click)="verifySafety()"
+        >
+          {{ copy().safety }}
+        </button>
+        @if (safetyReady()) {
+          <p class="text-sm" role="status">{{ copy().safetyReady }}</p>
+        }
+      } @else {
+        <p class="mt-2 task-error" role="status">{{ copy().unavailable }}</p>
+      }
+      @if (review(); as mergeReview) {
+        @if (mergeReview.protectedHistory) {
+          <p class="mt-3 text-sm">{{ copy().protectedHistory }}</p>
+          <label class="my-1 flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              [checked]="recoverCleared()"
+              [disabled]="busy()"
+              #recover
+              (change)="allowRecovery(recover.checked)"
+            />
+            {{ copy().recover }}
+          </label>
+        }
+        @if (mergeReview.choices.length) {
+          <h4 class="mt-3 font-semibold">{{ copy().conflicts }}</h4>
+          @for (choice of mergeReview.choices; track choice.id) {
+            <div class="my-2 border border-current/20 p-2">
+              <p class="break-all text-sm">
+                <bdi>{{ choice.label }}</bdi>
+              </p>
+              <details class="my-2">
+                <summary class="min-h-11 cursor-pointer">
+                  {{ copy().inspect }}
+                </summary>
+                <p class="text-sm">{{ copy().current }}</p>
+                <pre
+                  tabindex="0"
+                  dir="ltr"
+                  class="max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs"
+                  >{{ inspect(choice.current) }}</pre>
+                <p class="mt-2 text-sm">{{ copy().imported }}</p>
+                <pre
+                  tabindex="0"
+                  dir="ltr"
+                  class="max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs"
+                  >{{ inspect(choice.incoming) }}</pre>
+              </details>
+              <div class="flex flex-wrap items-center gap-2">
+                <select
+                  #decision
+                  [attr.aria-label]="copy().conflicts + ' ' + choice.id"
+                  class="task-input"
+                  [disabled]="busy()"
+                  (change)="selectChoice(choice.id, decision.value)"
+                >
+                  <option value="keep">{{ copy().keep }}</option>
+                  <option value="import">{{ copy().use }}</option>
+                </select>
+                <button
+                  type="button"
+                  class="task-button"
+                  [disabled]="busy()"
+                  [attr.aria-pressed]="choices().has(choice.id)"
+                  (click)="selectChoice(choice.id, decision.value)"
+                >
+                  {{ copy().pick }}
+                </button>
+              </div>
+            </div>
+          }
+        }
+        <details class="mt-3">
+          <summary class="min-h-11 cursor-pointer">{{ copy().prefs }}</summary>
+          @for (key of preferenceKeys; track key) {
+            @if (
+              preferenceValue(operation.snapshot.model, key) !==
+              preferenceValue(backup.model, key)
+            ) {
+              <label class="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  #pref
+                  type="checkbox"
+                  [checked]="preferences().has(key)"
+                  [disabled]="busy()"
+                  (change)="selectPreference(key, pref.checked)"
+                />
+                <span
+                  ><bdi>{{ key }}</bdi> · {{ copy().current }}
+                  <bdi>{{
+                    preferenceValue(operation.snapshot.model, key)
+                  }}</bdi>
+                  · {{ copy().imported }}
+                  <bdi>{{ preferenceValue(backup.model, key) }}</bdi></span
+                >
+              </label>
+            }
+          }
+        </details>
+      }
     }
-    @if (working()) {
+    @if (error(); as key) {
+      <p class="mt-2 task-error" role="alert">{{ copy()[key] }}</p>
+    }
+    @if (feedback(); as key) {
+      <p class="mt-2 text-sm" role="status">{{ copy()[key] }}</p>
+    }
+    @if (busy()) {
       <p class="mt-2 text-sm" role="status">{{ text().working }}</p>
     }
     <div class="mt-4 flex flex-wrap gap-2">
@@ -81,19 +284,30 @@
         #cancel
         type="button"
         class="task-button"
-        [disabled]="working()"
+        [disabled]="busy()"
         (click)="confirmation.close()"
       >
         {{ text().cancel }}
       </button>
-      <button
-        type="button"
-        class="task-button task-danger"
-        [attr.aria-disabled]="working()"
-        (click)="confirm()"
-      >
-        {{ operation.kind === 'clear' ? text().clear : text().replace }}
-      </button>
+      @if (pending()) {
+        <button
+          type="button"
+          class="task-button"
+          [disabled]="busy()"
+          (click)="checkStatus()"
+        >
+          {{ copy().check }}
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="task-button task-danger"
+          [disabled]="!canCommit()"
+          (click)="confirm()"
+        >
+          {{ copy().confirm }}
+        </button>
+      }
     </div>
   }
 </app-dialog>

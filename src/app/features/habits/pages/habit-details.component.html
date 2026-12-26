@@ -1,0 +1,220 @@
+<button class="task-button back" type="button" (click)="close()">
+  {{ text().backToHabits }}
+</button>
+<header class="task-heading detail-heading">
+  <h1 #heading class="page-title" tabindex="-1">
+    @if (history(); as entry) {
+      <app-icon [name]="entry.icon ?? 'circle'" />
+      <bdi>{{ entry.habit.name }}</bdi>
+    } @else {
+      {{ text().habitDetails }}
+    }
+  </h1>
+  @if (habits.status() === 'ready' && history(); as entry) {
+    <button
+      #edit
+      type="button"
+      class="task-button"
+      [disabled]="habits.busy()"
+      (click)="editor.open(edit, entry)"
+    >
+      {{ text().edit }}
+    </button>
+  }
+</header>
+<app-habit-lifecycle
+  [habit]="habits.status() === 'ready' ? history()?.habit : undefined"
+  [fallback]="heading"
+/>
+
+<app-habit-load-state>
+  @if (history(); as entry) {
+    <p class="schedule">
+      {{ text().schedule }}: {{ schedule() }}
+      @if (entry.habit.status === 'archived') {
+        <strong>{{ text().archivedFilter }}</strong>
+      }
+    </p>
+    @if (habits.occurrence(entry, habits.today()); as current) {
+      @if (current.rule?.target || current.weekly) {
+        <app-habit-progress
+          [row]="current"
+          [date]="habits.today()"
+          [readOnly]="true"
+        />
+      }
+    }
+    @if (entry.habit.description; as description) {
+      <p class="description" dir="auto">{{ description }}</p>
+    }
+    @if (edited()) {
+      <p class="sr-only" role="status">{{ text().saved }}</p>
+    }
+
+    @if (statistics(); as stats) {
+      <dl class="metrics" [attr.aria-describedby]="'history-period'">
+        <div>
+          <dt>{{ text().currentStreak }}</dt>
+          <dd>{{ metric(stats.current) }}</dd>
+        </div>
+        <div>
+          <dt>{{ text().longestStreak }}</dt>
+          <dd>
+            {{
+              metric(stats.partial && !stats.eligible ? null : stats.longest)
+            }}
+          </dd>
+        </div>
+        <div>
+          <dt>{{ text().trackedOccurrences }}</dt>
+          <dd>
+            {{
+              text()
+                .occurrences.replace('{done}', metric(stats.completed))
+                .replace('{total}', metric(stats.eligible))
+            }}
+          </dd>
+        </div>
+        <div>
+          <dt>
+            {{ stats.weekly ? text().weeklyAttainment : text().historyRate }}
+          </dt>
+          <dd>
+            {{
+              stats.weekly
+                ? stats.attainment === null
+                  ? '—'
+                  : rate(stats.attainment, 1)
+                : rate(stats.completed, stats.eligible)
+            }}
+          </dd>
+        </div>
+      </dl>
+      <p id="history-period" class="text-muted text-sm">
+        {{ text().historyPeriod }}
+      </p>
+      @if (stats.partial) {
+        <p class="notice">{{ text().historyPartial }}</p>
+      }
+    }
+
+    <section aria-labelledby="habit-history-title" class="history-panel">
+      <h2 id="habit-history-title">{{ text().history }}</h2>
+      <div class="month-controls">
+        <button
+          class="task-button"
+          type="button"
+          [disabled]="!previous()"
+          [attr.aria-label]="text().previousMonth"
+          (click)="select(previous())"
+        >
+          <span aria-hidden="true">&#8249;</span>
+        </button>
+        <p id="habit-history-month">{{ monthLabel() }}</p>
+        <button
+          class="task-button"
+          type="button"
+          [disabled]="!next()"
+          [attr.aria-label]="text().nextMonth"
+          (click)="select(next())"
+        >
+          <span aria-hidden="true">&#8250;</span>
+        </button>
+      </div>
+      <div
+        #calendar
+        class="month-calendar"
+        role="group"
+        aria-labelledby="habit-history-month"
+        (keydown)="calendarKey($event)"
+      >
+        @for (name of weekdays(); track $index) {
+          <span class="weekday" aria-hidden="true">{{ name }}</span>
+        }
+        @for (day of days(); track day.date) {
+          <button
+            class="history-day"
+            type="button"
+            [style.grid-column]="day.column"
+            [attr.data-date]="day.date"
+            [attr.data-state]="day.state"
+            [attr.tabindex]="day.date === date() ? 0 : -1"
+            [attr.aria-pressed]="day.date === date()"
+            [attr.aria-current]="day.date === habits.today() ? 'date' : null"
+            [attr.aria-label]="dateLabel(day.date) + ', ' + text()[day.state]"
+            (click)="select(day.date)"
+          >
+            {{ day.number }}
+            @if (day.state === 'done' || day.state === 'retainedDate') {
+              <span aria-hidden="true">&#10003;</span>
+            }
+          </button>
+        }
+      </div>
+      @if (selectedDay(); as day) {
+        <div class="selected-history">
+          <p aria-live="polite">
+            <time [attr.datetime]="day.date">{{ dateLabel(day.date) }}</time>
+            <span class="block text-muted">{{ text()[day.state] }}</span>
+          </p>
+          @if (selectedRule(); as rule) {
+            <p class="text-muted">
+              {{ historicalSchedule() }}
+              @if (rule.target; as target) {
+                <bdi
+                  >· {{ text().target }} {{ metric(target.value / 1000) }}
+                  {{ target.unit.label }}</bdi
+                >
+                @if (!occurrence() && retainedTotal(); as total) {
+                  <bdi
+                    >· {{ metric(total.total / 1000) }}
+                    {{ target.unit.label }}</bdi
+                  >
+                }
+              }
+              @for (
+                previous of retainedTotal()?.previousUnits ?? [];
+                track $index
+              ) {
+                <span class="block">
+                  {{ text().previousUnitTotal }}
+                  <bdi
+                    >{{ metric(previous.total / 1000) }}
+                    {{ previous.target.unit.label }}</bdi
+                  >
+                </span>
+              }
+            </p>
+          }
+          @if (occurrence(); as row) {
+            @if (row.rule?.target || row.weekly) {
+              <app-habit-progress [row]="row" [date]="day.date" />
+            }
+            @if (!row.rule?.target) {
+              <button
+                class="task-button"
+                type="button"
+                [attr.aria-disabled]="habits.busy()"
+                (click)="toggle(row, day.date)"
+              >
+                {{ row.completion ? text().undo : text().complete }}
+              </button>
+            }
+          }
+        </div>
+      }
+      @if (feedback(); as state) {
+        @if (state === 'actionError') {
+          <p class="notice task-error" role="alert">
+            {{ text().actionError }} {{ text().reviewHistory }}
+          </p>
+        } @else {
+          <p class="sr-only" role="status">{{ text()[state] }}</p>
+        }
+      }
+    </section>
+  } @else {
+    <p class="notice" role="status">{{ text().missingHabit }}</p>
+  }
+</app-habit-load-state>
+<app-habit-editor #editor (saved)="edited.set(true)" />

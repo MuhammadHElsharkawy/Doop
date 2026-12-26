@@ -6,6 +6,7 @@ import { createRecordId } from '../../../core/domain/record-id';
 import type { ActiveSession } from '../../../core/domain/workspace-records';
 import { recordValidators } from '../../../core/persistence/record-validation';
 import { WorkspaceRepository } from '../../../core/persistence/workspace.repository';
+import { defaultFocusSettings } from './focus-settings';
 import {
   clockDisagrees,
   elapsedSinceResume,
@@ -25,11 +26,13 @@ function change(
   wall: number,
   elapsedMs = 0,
   observedCompletion = false,
+  context?: Parameters<typeof transitionTimer>[3],
 ) {
   return transitionTimer(
     active,
     { type, sessionId: 'focus-1' },
     { wall, elapsedMs, zone, observedCompletion, revision: createRecordId() },
+    context,
   );
 }
 
@@ -40,6 +43,18 @@ function activeAfter(...args: Parameters<typeof change>): ActiveSession {
 }
 
 describe('M5 focus timer', () => {
+  it('does not derive elapsed time from wall timestamps when the legacy anchor is missing', () => {
+    const active = activeAfter(undefined, 'start', start);
+    delete active.timing;
+    for (const delta of [-3_600_000, 3_600_000]) {
+      const anchor = recoveryAnchor(active, {
+        wall: start + delta,
+        monotonic: 0,
+      });
+      expect(anchor.elapsedMs).toBe(0);
+    }
+  });
+
   it('uses only monotonic progress across wall-clock jumps and rebases without double counting', () => {
     const active = activeAfter(undefined, 'start', start);
     const anchor = recoveryAnchor(active, { wall: start, monotonic: 10_000 });
@@ -54,7 +69,7 @@ describe('M5 focus timer', () => {
         wall: sample.wall + 1000,
         monotonic: 20,
       });
-      expect(elapsedSinceResume(reopened, 1020)).toBe(4000);
+      expect(elapsedSinceResume(reopened, 1020)).toBe(3000);
     }
   });
 
@@ -295,6 +310,10 @@ it('commits automatic breaks with focus history and cycle, or rolls all three ba
   const database = new WorkspaceDatabase(createRecordId());
   const repo = new WorkspaceRepository(database);
   try {
+    await repo.settings.save({
+      ...defaultFocusSettings,
+      breakTransition: 'automatic',
+    });
     const running = activeAfter(undefined, 'start', start);
     await repo.updateFocus(
       {
@@ -311,13 +330,14 @@ it('commits automatic breaks with focus history and cycle, or rolls all three ba
       'start',
     );
     const expected = await repo.focusSnapshot();
-    const expire = () =>
+    const expire = (snapshot: typeof expected) =>
       change(
         running,
         'recover',
         start + focusDurationMs,
         focusDurationMs,
         true,
+        snapshot,
       );
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value, key) {
@@ -334,9 +354,35 @@ it('commits automatic breaks with focus history and cycle, or rolls all three ba
     }
     expect(await repo.focusSnapshot()).toEqual(expected);
     expect(await repo.sessions.list()).toEqual([]);
+    const completion = expire(expected)?.completion;
+    if (!completion) throw new Error('Expected completion evidence');
+    expect(
+      await repo.focusCompletionCommitted(
+        completion,
+        expected.metadata.generation,
+      ),
+    ).toBe(false);
     expect((await repo.updateFocus(expected, expire, 'recover')).result).toBe(
       'committed',
     );
+    expect(
+      await repo.focusCompletionCommitted(
+        completion,
+        expected.metadata.generation,
+      ),
+    ).toBe(true);
+    expect(
+      await repo.focusCompletionCommitted(
+        completion,
+        expected.metadata.generation + 1,
+      ),
+    ).toBe(false);
+    expect(
+      await repo.focusCompletionCommitted(
+        { ...completion, actualDurationSeconds: 30 },
+        expected.metadata.generation,
+      ),
+    ).toBe(false);
     expect((await repo.updateFocus(expected, expire, 'recover')).result).toBe(
       'conflict',
     );

@@ -1,324 +1,429 @@
-<header class="task-heading">
-  <div>
-    <h1 class="page-title">{{ locale.text().habits }}</h1>
-    <time class="page-date" [attr.datetime]="habits.today()">{{
-      dateLabel(habits.today())
-    }}</time>
-  </div>
-  <button
-    #addButton
-    class="task-button task-primary"
-    type="button"
-    [disabled]="habits.busy() || habits.status() !== 'ready'"
-    (click)="editor.open(addButton)"
-  >
-    <span aria-hidden="true">+</span>{{ text().add }}
-  </button>
-</header>
-
-<div
-  #tabsList
-  role="tablist"
-  [attr.aria-label]="locale.text().habits"
-  class="habit-tabs"
->
-  @for (key of tabs; track key; let i = $index) {
+<div [hidden]="detailsOpen()" [attr.inert]="detailsOpen() ? '' : null">
+  <header class="task-heading">
+    <div>
+      <h1 #listHeading tabindex="-1" class="page-title">
+        {{ locale.text().habits }}
+      </h1>
+    </div>
     <button
-      role="tab"
+      #addButton
+      class="task-button task-primary create-record"
       type="button"
-      [id]="'tab-' + key"
-      [attr.aria-controls]="'panel-' + key"
-      [attr.tabindex]="tab() === key ? 0 : -1"
-      [attr.aria-selected]="tab() === key"
-      (click)="tab.set(key)"
-      (keydown)="tabKey($event, i, tabsList)"
+      [disabled]="habits.busy() || habits.status() !== 'ready'"
+      (click)="editor.open(addButton)"
     >
-      {{ key === 'today' ? text().todayTab : text().library }}
+      <app-icon name="plus" />
+      <span class="create-record-label">{{ text().add }}</span>
     </button>
-  }
-</div>
-<div
-  id="panel-today"
-  role="tabpanel"
-  aria-labelledby="tab-today"
-  [hidden]="tab() !== 'today'"
->
-  <app-today-habits />
-  @if (feedback() === 'saved') {
-    <p class="sr-only" role="status">{{ text().saved }}</p>
-  }
-</div>
-<div
-  id="panel-library"
-  role="tabpanel"
-  aria-labelledby="tab-library"
-  [hidden]="tab() !== 'library'"
->
-  @if (habits.status() !== 'ready') {
-    <app-habit-load-state />
-  }
-  @if (habits.status() === 'ready') {
-    <div class="mt-8" #management tabindex="-1">
-      @if (feedback(); as key) {
-        @if (key === 'actionError') {
-          <p class="notice task-error mb-3" role="alert">{{ text()[key] }}</p>
-        } @else {
-          <p class="task-feedback" role="status">{{ text()[key] }}</p>
-        }
-      }
-      <div class="tools">
-        <div class="filters">
-          @for (group of groups(); track group.key) {
-            <button
-              type="button"
-              [attr.aria-pressed]="filter() === group.key"
-              (click)="filter.set(group.key)"
-            >
-              {{
-                group.key === 'active'
-                  ? text().activeFilter
-                  : text().archivedFilter
-              }}
-              <span>{{ number(group.rows.length) }}</span>
-            </button>
-          }
-        </div>
-        <div class="task-field">
-          <label class="sr-only" for="habit-period">{{ text().period }}</label>
-          <select
-            id="habit-period"
-            #periodInput
-            (change)="period.set(periodInput.value)"
+  </header>
+
+  <div
+    #tabsList
+    role="tablist"
+    [attr.aria-label]="locale.text().habits"
+    class="habit-tabs"
+  >
+    @for (key of tabs; track key; let i = $index) {
+      <button
+        role="tab"
+        type="button"
+        [id]="'tab-' + key"
+        [attr.aria-controls]="'panel-' + key"
+        [attr.tabindex]="tab() === key ? 0 : -1"
+        [attr.aria-selected]="tab() === key"
+        (click)="tab.set(key)"
+        (keydown)="tabKey($event, i, tabsList)"
+      >
+        {{ key === 'today' ? text().todayTab : text().library }}
+      </button>
+    }
+  </div>
+  <div
+    id="panel-today"
+    role="tabpanel"
+    aria-labelledby="tab-today"
+    [hidden]="tab() !== 'today'"
+  >
+    <div class="habit-calendar">
+      <div class="calendar-tools">
+        <label class="date-picker">
+          <span class="sr-only">{{ text().pickDate }}</span>
+          <input
+            #picker
+            type="date"
+            dir="ltr"
+            [value]="date()"
+            (input)="selectDate(picker.value)"
+            (change)="pickDate(picker)"
+          />
+        </label>
+        <button class="task-button" type="button" (click)="selectDate(null)">
+          {{ text().todayTab }}
+        </button>
+        <div class="week-controls">
+          <button
+            class="task-button"
+            type="button"
+            [disabled]="!previousWeek()"
+            [attr.aria-label]="text().previousWeek"
+            (click)="previousWeek() && selectDate(previousWeek())"
           >
-            <option value="7">{{ text().week }}</option>
-            <option value="30" selected>{{ text().month }}</option>
-            <option value="all">{{ text().all }}</option>
-          </select>
+            <span aria-hidden="true">&#8249;</span>
+          </button>
+          <button
+            class="task-button"
+            type="button"
+            [disabled]="!nextWeek()"
+            [attr.aria-label]="text().nextWeek"
+            (click)="nextWeek() && selectDate(nextWeek())"
+          >
+            <span aria-hidden="true">&#8250;</span>
+          </button>
         </div>
       </div>
-      @for (group of groups(); track group.key) {
-        <section
-          [hidden]="filter() !== group.key"
-          class="library-list"
-          [attr.aria-labelledby]="'habits-' + group.key"
-        >
-          <div class="sr-only">
-            <h2 [id]="'habits-' + group.key">
-              {{ group.title }} · {{ number(group.rows.length) }}
-            </h2>
+      <div
+        #strip
+        class="date-strip"
+        role="group"
+        [attr.aria-label]="text().dateStrip"
+        (keydown)="dateKey($event, strip)"
+      >
+        @for (day of weekDates(); track day?.date ?? $index) {
+          @if (day) {
+            <button
+              class="strip-day"
+              type="button"
+              [class.joined]="day.link"
+              [attr.data-date]="day.date"
+              [attr.data-state]="day.state"
+              [attr.aria-label]="day.label"
+              [attr.aria-pressed]="day.date === date()"
+              [attr.aria-current]="day.date === habits.today() ? 'date' : null"
+              (click)="selectDate(day.date)"
+            >
+              <span>{{ day.weekday }}</span>
+              <span class="date-number">{{ day.number }}</span>
+            </button>
+          } @else {
+            <span></span>
+          }
+        }
+      </div>
+    </div>
+    <time class="page-date" [attr.datetime]="date()">{{
+      dateLabel(date())
+    }}</time>
+    <app-today-habits [selected]="selected()" />
+    @if (feedback() === 'saved') {
+      <p class="sr-only" role="status">{{ text().saved }}</p>
+    }
+  </div>
+  <div
+    id="panel-library"
+    role="tabpanel"
+    aria-labelledby="tab-library"
+    [hidden]="tab() !== 'library'"
+  >
+    <app-habit-lifecycle #lifecycle />
+    @if (habits.status() !== 'ready') {
+      <app-habit-load-state />
+    }
+    @if (habits.status() === 'ready') {
+      <div class="mt-8" #management tabindex="-1">
+        @if (feedback() === 'saved') {
+          <p class="task-feedback" role="status">{{ text().saved }}</p>
+        }
+        <div class="tools">
+          <div class="filters">
+            @for (group of groups(); track group.key) {
+              <button
+                type="button"
+                [attr.aria-pressed]="filter() === group.key"
+                (click)="filter.set(group.key)"
+              >
+                {{
+                  group.key === 'active'
+                    ? text().activeFilter
+                    : text().archivedFilter
+                }}
+                <span>{{ number(group.rows.length) }}</span>
+              </button>
+            }
           </div>
-          @if (group.rows.length) {
-            <ul class="task-list">
-              @for (item of group.rows; track item.row.habit.id) {
-                <li class="task-row">
-                  <div class="min-w-0 flex-1 basis-48">
-                    <details>
-                      <summary class="habit-name">
-                        <bdi>{{ item.row.habit.name }}</bdi>
-                      </summary>
-                      <div class="detail-body">
-                        @if (item.row.habit.description; as description) {
-                          <p
-                            class="mt-1 text-sm text-muted wrap-anywhere whitespace-pre-wrap"
-                            dir="auto"
-                          >
-                            {{ description }}
-                          </p>
-                        }
-                        <p>{{ item.occurrences }}</p>
-                        @for (entry of item.row.completions; track entry.id) {
-                          <p>
-                            <time [attr.datetime]="entry.scheduledDate">{{
-                              dateLabel(entry.scheduledDate)
-                            }}</time>
-                            · {{ text().done }}
-                          </p>
-                        }
-                      </div>
-                    </details>
-                    @if (item.current; as current) {
-                      <p class="task-details">
-                        {{ current }}
-                      </p>
-                    }
-                    @if (item.upcoming; as upcoming) {
-                      <p class="task-details">
-                        {{ upcoming.days }} ·
-                        <time [attr.datetime]="upcoming.date">{{
-                          upcoming.label
-                        }}</time>
-                      </p>
-                    }
-                    @if (!item.current && !item.upcoming) {
-                      <p class="task-details">{{ text().noSchedule }}</p>
-                    }
-                  </div>
-                  <span
-                    class="rate"
-                    [attr.aria-label]="
-                      text().rate + ' · ' + (item.rate ?? item.occurrences)
-                    "
-                    >{{ item.rate ?? '—' }}</span
-                  >
-                  <button
-                    #trigger
-                    class="more"
-                    type="button"
-                    aria-haspopup="menu"
-                    [attr.aria-expanded]="menu.matches(':popover-open')"
-                    [attr.aria-label]="
-                      text().actions + ' · ' + item.row.habit.name
-                    "
-                    (click)="openMenu(menu, trigger)"
-                    (keydown.arrowdown)="
-                      $event.preventDefault(); openMenu(menu, trigger)
-                    "
-                  >
-                    ···
-                  </button>
-                  <div
-                    #menu
-                    popover="auto"
-                    role="menu"
-                    tabindex="-1"
-                    [attr.aria-label]="text().actions"
-                    class="context-menu"
-                    (toggle)="
-                      trigger.setAttribute(
-                        'aria-expanded',
-                        menu.matches(':popover-open') ? 'true' : 'false'
-                      )
-                    "
-                    (keydown)="menuKey($event, menu, trigger)"
-                  >
-                    @if (group.key === 'active') {
+          <div class="task-field">
+            <label class="sr-only" for="habit-period">{{
+              text().period
+            }}</label>
+            <select
+              id="habit-period"
+              #periodInput
+              (change)="period.set(periodInput.value)"
+            >
+              <option value="7">{{ text().week }}</option>
+              <option value="30" selected>{{ text().month }}</option>
+              <option value="all">{{ text().all }}</option>
+            </select>
+          </div>
+        </div>
+        @for (group of groups(); track group.key) {
+          <section
+            [hidden]="filter() !== group.key"
+            class="library-list"
+            [attr.aria-labelledby]="'habits-' + group.key"
+          >
+            <div class="sr-only">
+              <h2 [id]="'habits-' + group.key">
+                {{ group.title }} · {{ number(group.rows.length) }}
+              </h2>
+            </div>
+            @if (group.rows.length) {
+              <ul class="task-list">
+                @for (
+                  item of group.rows;
+                  track item.row.habit.id;
+                  let index = $index
+                ) {
+                  <li class="task-row">
+                    <div class="min-w-0 flex-1 basis-48">
+                      <details>
+                        <summary class="habit-name">
+                          <bdi>{{ item.row.habit.name }}</bdi>
+                        </summary>
+                        <div class="detail-body">
+                          @if (item.row.habit.description; as description) {
+                            <p
+                              class="mt-1 text-sm text-muted wrap-anywhere whitespace-pre-wrap"
+                              dir="auto"
+                            >
+                              {{ description }}
+                            </p>
+                          }
+                          <p>{{ item.occurrences }}</p>
+                          @for (entry of item.row.completions; track entry.id) {
+                            <p>
+                              <time [attr.datetime]="entry.scheduledDate">{{
+                                dateLabel(entry.scheduledDate)
+                              }}</time>
+                              · {{ text().done }}
+                            </p>
+                          }
+                        </div>
+                      </details>
+                      @if (item.current; as current) {
+                        <p class="task-details">
+                          {{ current }}
+                        </p>
+                      }
+                      @if (item.upcoming; as upcoming) {
+                        <p class="task-details">
+                          {{ upcoming.days }} ·
+                          <time [attr.datetime]="upcoming.date">{{
+                            upcoming.label
+                          }}</time>
+                        </p>
+                      }
+                      @if (!item.current && !item.upcoming) {
+                        <p class="task-details">{{ text().noSchedule }}</p>
+                      }
+                    </div>
+                    <a
+                      class="task-button"
+                      [routerLink]="[item.row.habit.id]"
+                      [state]="{ fromHabits: true }"
+                      [attr.data-habit-origin]="item.row.habit.id"
+                      [attr.aria-label]="
+                        text().openHabitDetails + ': ' + item.row.habit.name
+                      "
+                      (click)="rememberOrigin($event, item.row.habit.id)"
+                      >{{ text().habitDetails }}</a
+                    >
+                    <span
+                      class="rate"
+                      [attr.aria-label]="
+                        text().rate + ' · ' + (item.rate ?? item.occurrences)
+                      "
+                      >{{ item.rate ?? '—' }}</span
+                    >
+                    <button
+                      #trigger
+                      class="more"
+                      type="button"
+                      aria-haspopup="menu"
+                      [attr.aria-expanded]="menu.matches(':popover-open')"
+                      [attr.aria-label]="
+                        text().actions + ' · ' + item.row.habit.name
+                      "
+                      (click)="openMenu(menu, trigger)"
+                      (keydown.arrowdown)="
+                        $event.preventDefault(); openMenu(menu, trigger)
+                      "
+                    >
+                      ···
+                    </button>
+                    <div
+                      #menu
+                      popover="auto"
+                      role="menu"
+                      tabindex="-1"
+                      [attr.aria-label]="text().actions"
+                      class="context-menu"
+                      (toggle)="
+                        trigger.setAttribute(
+                          'aria-expanded',
+                          menu.matches(':popover-open') ? 'true' : 'false'
+                        )
+                      "
+                      (keydown)="menuKey($event, menu, trigger)"
+                    >
+                      @if (group.key === 'active') {
+                        <button
+                          role="menuitem"
+                          class="task-button"
+                          type="button"
+                          [disabled]="habits.busy()"
+                          [attr.aria-label]="
+                            text().edit + ' · ' + item.row.habit.name
+                          "
+                          (click)="
+                            menu.hidePopover(); editor.open(trigger, item.row)
+                          "
+                        >
+                          {{ text().edit }}
+                        </button>
+                      }
                       <button
-                        role="menuitem"
                         class="task-button"
                         type="button"
                         [disabled]="habits.busy()"
                         [attr.aria-label]="
-                          text().edit + ' · ' + item.row.habit.name
+                          (group.key === 'active'
+                            ? text().archive
+                            : text().restore) +
+                          ' · ' +
+                          item.row.habit.name
                         "
+                        role="menuitem"
                         (click)="
-                          menu.hidePopover(); editor.open(trigger, item.row)
+                          menu.hidePopover();
+                          lifecycle.archive(item.row.habit, management, trigger)
                         "
                       >
-                        {{ text().edit }}
+                        {{
+                          group.key === 'active'
+                            ? text().archive
+                            : text().restore
+                        }}
                       </button>
-                    }
-                    <button
-                      class="task-button"
-                      type="button"
-                      [disabled]="habits.busy()"
-                      [attr.aria-label]="
-                        (group.key === 'active'
-                          ? text().archive
-                          : text().restore) +
-                        ' · ' +
-                        item.row.habit.name
-                      "
-                      role="menuitem"
-                      (click)="
-                        menu.hidePopover(); archive(item.row.habit, management)
-                      "
-                    >
-                      {{
-                        group.key === 'active' ? text().archive : text().restore
-                      }}
-                    </button>
-                    <button
-                      role="menuitem"
-                      class="task-button task-danger"
-                      type="button"
-                      [disabled]="habits.busy()"
-                      [attr.aria-label]="
-                        text().remove + ' · ' + item.row.habit.name
-                      "
-                      (click)="
-                        menu.hidePopover();
-                        confirmDelete(item.row.habit, trigger)
-                      "
-                    >
-                      {{ text().remove }}
-                    </button>
-                  </div>
-                </li>
-              }
-            </ul>
-          } @else {
-            <p class="notice text-muted">{{ group.empty }}</p>
-          }
-        </section>
-      }
-      <details class="history">
-        <summary>{{ text().history }}</summary>
-        <section aria-labelledby="habit-history">
-          <h2 id="habit-history" class="sr-only">
-            {{ text().history }}
-          </h2>
-          @if (habits.history().length) {
-            <ul class="task-list">
-              @for (item of habits.history().slice(0, limit()); track item.id) {
-                <li class="task-row">
-                  <span class="task-name min-w-0" dir="auto">{{
-                    item.habitNameSnapshot
-                  }}</span>
-                  <time
-                    class="text-sm text-muted"
-                    [attr.datetime]="item.scheduledDate"
-                    >{{ dateLabel(item.scheduledDate) }}</time
-                  >
-                </li>
-              }
-            </ul>
-            @if (habits.history().length > limit()) {
-              <button
-                class="task-button mt-3"
-                type="button"
-                (click)="limit.update(increaseLimit)"
-              >
-                {{ text().more }}
-              </button>
+                      <button
+                        role="menuitem"
+                        class="task-button task-danger"
+                        type="button"
+                        [disabled]="habits.busy()"
+                        [attr.aria-label]="
+                          text().remove + ' · ' + item.row.habit.name
+                        "
+                        (click)="
+                          menu.hidePopover();
+                          lifecycle.confirmDelete(
+                            item.row.habit,
+                            trigger,
+                            management
+                          )
+                        "
+                      >
+                        {{ text().remove }}
+                      </button>
+                      @for (position of [-1, 1]; track position) {
+                        @if (group.rows[index + position]; as neighbor) {
+                          <button
+                            role="menuitem"
+                            type="button"
+                            class="task-button"
+                            [disabled]="habits.busy()"
+                            (click)="
+                              menu.hidePopover();
+                              lifecycle.move(
+                                item.row.habit,
+                                neighbor.row.habit,
+                                trigger
+                              )
+                            "
+                          >
+                            {{
+                              position === -1 ? text().moveUp : text().moveDown
+                            }}
+                          </button>
+                        }
+                      }
+                      <button
+                        role="menuitem"
+                        type="button"
+                        class="task-button"
+                        [disabled]="
+                          habits.busy() ||
+                          item.row.habit.startDate > habits.today()
+                        "
+                        (click)="
+                          menu.hidePopover();
+                          lifecycle.confirmClear(
+                            item.row.habit,
+                            trigger,
+                            management
+                          )
+                        "
+                      >
+                        {{ text().clearHistory }}
+                      </button>
+                    </div>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="notice text-muted">{{ group.empty }}</p>
             }
-          } @else {
-            <p class="notice text-muted">{{ text().noHistory }}</p>
-          }
-        </section>
-      </details>
-    </div>
-  }
-</div>
-<app-habit-editor #editor (saved)="feedback.set('saved')" />
-<app-dialog
-  #confirmation
-  [heading]="text().deleteTitle"
-  [closeLabel]="locale.text().close"
-  [busy]="deletingBusy()"
-  (closed)="deleting.set(null)"
->
-  <p class="task-name" dir="auto">{{ deleting()?.name }}</p>
-  <p class="mt-2">{{ text().deleteMessage }}</p>
-  @if (deleteError()) {
-    <p class="task-error mt-3" role="alert">{{ text().actionError }}</p>
-  }
-  <div class="flex flex-wrap justify-end gap-2 mt-5">
-    <button
-      #cancelDelete
-      class="task-button"
-      type="button"
-      [disabled]="deletingBusy()"
-      (click)="confirmation.close()"
-    >
-      {{ text().cancel }}
-    </button>
-    <button
-      class="task-button task-danger"
-      type="button"
-      [disabled]="deletingBusy()"
-      (click)="remove()"
-    >
-      {{ text().remove }}
-    </button>
+          </section>
+        }
+        <details class="history">
+          <summary>{{ text().history }}</summary>
+          <section aria-labelledby="habit-history">
+            <h2 id="habit-history" class="sr-only">
+              {{ text().history }}
+            </h2>
+            @if (habits.history().length) {
+              <ul class="task-list">
+                @for (
+                  item of habits.history().slice(0, limit());
+                  track item.id
+                ) {
+                  <li class="task-row">
+                    <span class="task-name min-w-0" dir="auto">{{
+                      item.habitNameSnapshot
+                    }}</span>
+                    <time
+                      class="text-sm text-muted"
+                      [attr.datetime]="item.scheduledDate"
+                      >{{ dateLabel(item.scheduledDate) }}</time
+                    >
+                  </li>
+                }
+              </ul>
+              @if (habits.history().length > limit()) {
+                <button
+                  class="task-button mt-3"
+                  type="button"
+                  (click)="limit.update(increaseLimit)"
+                >
+                  {{ text().more }}
+                </button>
+              }
+            } @else {
+              <p class="notice text-muted">{{ text().noHistory }}</p>
+            }
+          </section>
+        </details>
+      </div>
+    }
   </div>
-</app-dialog>
+  <app-habit-editor #editor (saved)="feedback.set('saved')" />
+</div>
+<router-outlet (activate)="openDetails()" (deactivate)="closeDetails()" />

@@ -1,4 +1,5 @@
-﻿@import 'tailwindcss';
+@import 'tailwindcss' source('./');
+@import './fonts.css';
 
 @theme inline {
   --color-muted: var(--muted);
@@ -7,18 +8,52 @@
 :root {
   color-scheme: light dark;
   scrollbar-gutter: stable;
-  --canvas: light-dark(#f8faf6, #142420);
-  --surface: light-dark(#ffffff, #1d302a);
-  --text: light-dark(#243a34, #eaf4ef);
-  --muted: light-dark(#4d6259, #b5c8bf);
-  --danger: light-dark(#a12e39, #ffadb3);
-  --border: light-dark(#d4ded6, #466257);
-  --control-border: light-dark(#75877c, #819b8e);
-  --accent: light-dark(var(--theme-light), var(--theme-dark));
-  --accent-wash: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  --hover: color-mix(in srgb, var(--text) 7%, var(--surface));
-  --scrim: color-mix(in srgb, #101c18 60%, transparent);
-  --font-display: Georgia, serif;
+  --canvas: light-dark(#f8faf6, #1c1e21);
+  --shell: light-dark(#eff3ed, #202326);
+  --surface: light-dark(#fbfcf9, #24272a);
+  --raised: light-dark(#fbfcf9, #2b2e31);
+  --hover: light-dark(#edf2ed, #303437);
+  --pressed: light-dark(#dce4da, #383d40);
+  --accent-wash: light-dark(#dfebe1, #30413b);
+  --text: light-dark(#1d352f, #edf1ef);
+  --secondary: light-dark(#4c6258, #bcc6c2);
+  --muted: light-dark(#50645b, #a8b4af);
+  --disabled: light-dark(#72817a, #87948e);
+  --border: light-dark(#cfd9d0, #3b4144);
+  --control-border: light-dark(#748c7c, #87948e);
+  --primary: light-dark(#174536, #8bcbb4);
+  --primary-hover: light-dark(#215440, #a1dac5);
+  --primary-pressed: light-dark(#12382a, #72b49c);
+  --on-primary: light-dark(#fff, #172b23);
+  --accent: light-dark(#286957, #a5dcc9);
+  --accent-strong: light-dark(#245b4b, var(--accent));
+  --habit-progress: light-dark(var(--accent-strong), var(--primary));
+  --progress-fill: light-dark(#326e54, #245344);
+  --focus-ring: light-dark(#146e55, #8bcbb4);
+  --success: light-dark(#286957, #b7e0cc);
+  --success-surface: light-dark(#e7f1eb, #273a32);
+  --warning: light-dark(#775525, #f3cb85);
+  --warning-surface: light-dark(#faf1dc, #403421);
+  --danger: light-dark(#a12e39, #f2a5ae);
+  --danger-surface: light-dark(#f9e7e8, #48292f);
+  --danger-fill: light-dark(#a12e39, #f2a5ae);
+  --on-danger: light-dark(#fff, #331820);
+  --info: light-dark(#365b7c, #b3c9e8);
+  --info-surface: light-dark(#edf3f7, #263545);
+  --scrim: light-dark(rgb(16 28 24 / 60%), rgb(0 0 0 / 66%));
+  --shadow-overlay: 0 10px 32px
+    light-dark(rgb(16 28 24 / 15%), rgb(0 0 0 / 35%));
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-body: 'DM Sans', system-ui, sans-serif;
+  --display-weight: 400;
+  --display-leading: 1.12;
+  --page-title-size: clamp(3.4375rem, 5vw, 4.5rem);
+  --section-title-size: clamp(2rem, 2.6vw, 2.3125rem);
+  --overlay-title-size: 2.25rem;
+  --body-leading: 1.45;
+  --dock-inset: max(1.5rem, env(safe-area-inset-bottom));
+  --dock-height: calc(3.5rem + var(--dock-inset));
+  --metric-icon: light-dark(#3f6d5f, #a5dcc9);
   --radius-panel: 1rem;
   --radius-control: 0.5rem;
   --scrollbar-thumb: color-mix(in srgb, var(--muted) 60%, var(--surface));
@@ -27,48 +62,30 @@
 :root[data-appearance='light'] {
   color-scheme: light;
 }
-
 :root[data-appearance='dark'] {
   color-scheme: dark;
 }
-
-:root,
-[data-theme='emerald'] {
-  --theme-light: #286957;
-  --theme-dark: #8dcfbb;
-}
-
-[data-theme='slate'] {
-  --theme-light: #4a5a71;
-  --theme-dark: #b8c8de;
-}
-
-[data-theme='indigo'] {
-  --theme-light: #4e4a98;
-  --theme-dark: #c2bafd;
-}
-
-[data-theme='teal'] {
-  --theme-light: #236874;
-  --theme-dark: #98d5dd;
-}
-
-[data-theme='rose'] {
-  --theme-light: #8b3f60;
-  --theme-dark: #f0aecb;
-}
-
-[data-theme='amber'] {
-  --theme-light: #825314;
-  --theme-dark: #ffe59a;
-}
-
 :root:has(dialog[open]) {
   overflow: hidden;
 }
 
-:lang(ar) {
-  --font-display: system-ui, sans-serif;
+:root:has(.overview-shell) {
+  scrollbar-gutter: auto;
+}
+
+:root:has(dialog[open]) .overview-shell .create-trigger {
+  visibility: hidden;
+}
+
+[lang='ar'] {
+  --font-display: 'Alexandria', system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --display-weight: 600;
+  --display-leading: 1.28;
+  --page-title-size: clamp(2.5rem, 3.65vw, 3.25rem);
+  --section-title-size: clamp(1.5625rem, 2vw, 1.8125rem);
+  --overlay-title-size: 1.75rem;
+  --body-leading: 1.55;
 }
 
 * {
@@ -80,17 +97,32 @@
   * {
     scrollbar-color: auto;
   }
+  :root {
+    --focus-ring: Highlight;
+  }
 }
 
 @media (max-width: 47.999rem) {
   :root {
-    scroll-padding-block-end: calc(4.5rem + env(safe-area-inset-bottom));
+    scrollbar-gutter: auto;
+    scroll-padding-block-end: calc(var(--dock-height) + 4.75rem);
+    --overlay-title-size: 1.875rem;
+  }
+
+  [lang='ar'] {
+    --overlay-title-size: 1.5rem;
   }
 }
 
 body {
   background: var(--canvas);
   color: var(--text);
+  font-family: var(--font-body);
+  line-height: var(--body-leading);
+}
+
+[lang='ar'] {
+  font-family: var(--font-body);
 }
 
 button {
@@ -98,7 +130,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -110,12 +142,60 @@ button {
   border-radius: var(--radius-control);
 }
 
-.icon-button:hover {
+.icon-button:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--hover);
+}
+.icon-button:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--pressed);
+}
+
+.icon-button:is(:disabled, [aria-disabled='true']),
+.task-button:is(:disabled, [aria-disabled='true']) {
+  color: var(--disabled);
+  cursor: default;
 }
 
 .page-title {
-  font: 700 clamp(2.35rem, 6vw, 4.25rem) / 1.15 var(--font-display);
+  font: var(--display-weight) var(--page-title-size) / var(--display-leading)
+    var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.shell-popover {
+  position: fixed;
+  margin: 0;
+  max-inline-size: calc(100% - 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: var(--shadow-overlay);
+  padding: 0.375rem;
+  overflow: auto;
+}
+
+.shell-popover-action {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--radius-control);
+  text-align: start;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.shell-popover-action:hover:not(:disabled) {
+  background: var(--hover);
+}
+.shell-popover-action:active:not(:disabled) {
+  background: var(--pressed);
+}
+.shell-popover-action:disabled {
+  color: var(--disabled);
+  cursor: default;
 }
 
 .workspace-note,
@@ -150,8 +230,11 @@ button {
 
 .task-section-heading {
   margin-block-end: 0.75rem;
-  font-size: 1.35rem;
-  font-weight: 700;
+}
+
+.task-section-heading h2 {
+  font: var(--display-weight) var(--section-title-size) / var(--display-leading)
+    var(--font-display);
 }
 
 .task-button {
@@ -165,23 +248,33 @@ button {
   border-radius: var(--radius-control);
   background: var(--surface);
   font-size: 0.875rem;
-  font-weight: 650;
-  line-height: 1.2;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .task-button:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--hover);
 }
 
-.task-button:is(:disabled, [aria-disabled='true']) {
-  opacity: 0.55;
-  cursor: default;
+.task-button:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--pressed);
 }
 
 .task-primary {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-wash);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  background: var(--primary);
+}
+
+.task-primary:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--primary-hover);
+}
+.task-primary:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--primary-pressed);
+}
+.task-primary:is(:disabled, [aria-disabled='true']) {
+  border-color: var(--border);
+  background: var(--surface);
 }
 
 .task-danger,

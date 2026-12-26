@@ -1,0 +1,32 @@
+<main>
+  <h1>Prepare a disposable workspace</h1>
+  <p>Doop staging H8-F · Prepared v5</p>
+  <p id="admission-status" role="status" aria-atomic="true">
+    Open an existing staging workspace to begin.
+  </p>
+  <p id="migration-error" role="alert" aria-atomic="true"></p>
+  <label for="migration-request">Migration request ID</label>
+  <input
+    id="migration-request"
+    value="staged-release"
+    spellcheck="false"
+  /><br />
+  <div class="actions">
+    <button id="setup-client">Enroll disposable workspace</button
+    ><button id="prepare-client">Join prepared clients</button>
+    <button id="request-migration" disabled>Request preparation</button>
+    <button id="review-focus" disabled>Review Focus</button>
+    <button id="settle-focus" hidden>Reconcile verified completion</button>
+    <button id="acknowledge" disabled>Confirm this tab is ready</button>
+    <button id="migrate" disabled>Attempt migration</button>
+    <button id="cancel-migration" disabled>Cancel preparation</button>
+  </div>
+  <p>
+    Open the historical app on this same local origin first to create disposable
+    v5 storage.
+  </p>
+  <p>
+    <a href="__FALLBACK__">Pinned recovery</a> ·
+    <a href="__ROLLBACK__">Read-only rollback</a>
+  </p>
+</main>

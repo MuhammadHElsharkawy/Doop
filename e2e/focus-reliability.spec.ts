@@ -1,27 +1,22 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFocus } from './focus-native';
 import type { WorkspaceRecords } from '../src/app/core/domain/workspace-records';
 
-async function readStore<K extends keyof WorkspaceRecords>(
-  page: Page,
-  name: K,
-): Promise<WorkspaceRecords[K][]> {
-  return page.evaluate(async (store) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('doop-workspace');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      return await new Promise<WorkspaceRecords[K][]>((resolve, reject) => {
-        const request = db.transaction(store).objectStore(store).getAll();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-    } finally {
-      db.close();
-    }
-  }, name);
+async function readStore<K extends keyof FocusRecords>(page: Page, name: K) {
+  const { active, sessions, cycle } = await readFocus(page);
+  const records: FocusRecords = {
+    activeSession: active,
+    sessions,
+    cycle: cycle.map((row) => ({ ...row, id: 'cycle' })),
+  };
+  return records[name];
 }
+
+type FocusRecords = {
+  activeSession: WorkspaceRecords['activeSession'][];
+  sessions: WorkspaceRecords['sessions'][];
+  cycle: WorkspaceRecords['cycle'][];
+};
 
 async function running(page: Page) {
   await page.goto('/focus');
@@ -33,48 +28,33 @@ function control(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true });
 }
 
-test('forward and backward wall jumps leave the live countdown monotonic and survive refresh after re-anchor', async ({
-  page,
-}) => {
-  await page.clock.install({ time: new Date('2026-11-23T12:00:00Z') });
-  await running(page);
-  const [initial] = await readStore(page, 'activeSession');
-  const timer = page.getByRole('timer');
-  await page.clock.fastForward(60_000);
-  await page.clock.setSystemTime(new Date('2026-11-23T13:00:00Z'));
-  await page.clock.fastForward(500);
-  await expect
-    .poll(
-      async () => (await readStore(page, 'activeSession'))[0]?.timing?.revision,
-    )
-    .not.toBe(initial.timing?.revision);
-  await expect(timer).toHaveText(/^\s*2[34]:/);
-  const [forward] = await readStore(page, 'activeSession');
-  await page.clock.setSystemTime(new Date('2026-11-23T11:00:00Z'));
-  await page.clock.fastForward(1_000);
-  await expect
-    .poll(
-      async () => (await readStore(page, 'activeSession'))[0]?.timing?.revision,
-    )
-    .not.toBe(forward.timing?.revision);
-  expect((await readStore(page, 'activeSession'))[0]?.resumedAt).toBe(
-    initial.resumedAt,
+for (const hours of [-1, 1]) {
+  test(
+    'wall clock jump ' +
+      hours +
+      ' keeps verified time for review without saving a session',
+    async ({ page }) => {
+      const start = Date.parse('2026-11-23T12:00:00Z');
+      await page.clock.install({ time: new Date(start) });
+      await running(page);
+      const [initial] = await readStore(page, 'activeSession');
+      await page.clock.fastForward(60_000);
+      await page.clock.setSystemTime(new Date(start + hours * 3_600_000));
+      await page.clock.fastForward(500);
+      await expect(page.getByText('Session timing is uncertain')).toBeVisible();
+      const [pending] = await readStore(page, 'activeSession');
+      expect(pending.sessionId).toBe(initial.sessionId);
+      expect(pending.accumulatedActiveMs).toBeLessThan(65_000);
+      expect(await readStore(page, 'sessions')).toEqual([]);
+      expect(await readStore(page, 'cycle')).toEqual([]);
+      await page.reload();
+      await expect(page.getByText('Session timing is uncertain')).toBeVisible();
+      expect((await readStore(page, 'activeSession'))[0]).toEqual(pending);
+    },
   );
-  expect(await readStore(page, 'sessions')).toEqual([]);
-  await page.reload();
-  await expect(timer).toHaveText(/^\s*2[34]:/);
-  await control(page, 'Pause').click();
-  await expect(control(page, 'Resume')).toBeVisible();
-  const paused = (await timer.innerText()).trim();
-  await page.clock.setSystemTime(new Date('2026-11-23T09:00:00Z'));
-  await page.clock.fastForward(3000);
-  await expect(timer).toHaveText(paused);
-  await control(page, 'Resume').click();
-  await page.clock.fastForward(5000);
-  await expect(timer).not.toHaveText(paused);
-});
+}
 
-test('a new tab checks live peer evidence before recovering an apparently expired timer', async ({
+test('a second tab preserves review when both clocks jump without a verified witness', async ({
   page,
   context,
 }) => {
@@ -97,12 +77,10 @@ test('a new tab checks live peer evidence before recovering an apparently expire
   const peer = await context.newPage();
   await peer.addInitScript(jumpClock);
   await peer.goto('/focus');
-  await expect
-    .poll(
-      async () => (await readStore(peer, 'activeSession'))[0]?.timing?.revision,
-    )
-    .not.toBe(active.timing?.revision);
-  await expect(peer.getByRole('timer')).toHaveText(/^\s*2[45]:/);
+  await expect(peer.getByText('Session timing is uncertain')).toBeVisible();
+  expect((await readStore(peer, 'activeSession'))[0].sessionId).toBe(
+    active.sessionId,
+  );
   expect(await readStore(peer, 'sessions')).toEqual([]);
 });
 
@@ -128,7 +106,17 @@ test('a missed notification cannot apply stale pause or resume and visible polli
   await running(page);
   const peer = await context.newPage();
   await peer.addInitScript(() => {
-    Object.defineProperty(window, 'BroadcastChannel', { value: undefined });
+    const Channel = window.BroadcastChannel;
+    window.BroadcastChannel = class extends Channel {
+      override get onmessage() {
+        return super.onmessage;
+      }
+      override set onmessage(handler) {
+        super.onmessage = (event) => {
+          if (event.data !== 'changed') handler?.call(this, event);
+        };
+      }
+    };
     const browserWindow: Window = window;
     const schedule = browserWindow.setInterval.bind(browserWindow);
     browserWindow.setInterval = (
@@ -174,14 +162,19 @@ test('a missed notification cannot apply stale pause or resume and visible polli
   ).toBeVisible();
 });
 
-test('reopening after midnight and a zone change uses the persisted zone and deadline once', async ({
+test('reopening after midnight and a zone change preserves evidence without completing', async ({
   page,
   context,
 }) => {
+  test.skip(
+    context.browser()?.browserType().name() !== 'chromium',
+    'Chromium timezone override',
+  );
   const original = await context.newCDPSession(page);
   await original.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
   await page.clock.setFixedTime(new Date('2026-11-23T23:50:00Z'));
   await running(page);
+  const active = await readStore(page, 'activeSession');
   await page.close();
   const reopened = await context.newPage();
   const destination = await context.newCDPSession(reopened);
@@ -190,33 +183,28 @@ test('reopening after midnight and a zone change uses the persisted zone and dea
   });
   await reopened.clock.setFixedTime(new Date('2026-11-24T01:00:00Z'));
   await reopened.goto('/focus');
-  await expect(control(reopened, 'Start break')).toBeVisible();
+  await expect(reopened.getByText('Session timing is uncertain')).toBeVisible();
   await reopened.reload();
-  await expect(control(reopened, 'Start break')).toBeVisible();
-  expect(await readStore(reopened, 'sessions')).toMatchObject([
-    {
-      endedAt: '2026-11-24T00:15:00.000Z',
-      completionLocalDate: '2026-11-24',
-      completionTimezoneOffsetMinutes: 0,
-      status: 'completed',
-      plannedDurationSeconds: 1500,
-      actualDurationSeconds: 1500,
-    },
-  ]);
+  await expect(reopened.getByText('Session timing is uncertain')).toBeVisible();
+  expect(await readStore(reopened, 'activeSession')).toEqual(active);
+  expect(await readStore(reopened, 'sessions')).toEqual([]);
+  expect(await readStore(reopened, 'cycle')).toEqual([]);
+  await control(reopened, 'Discard unverified session').press('Enter');
+  await expect(control(reopened, 'Start')).toBeFocused();
   expect(await readStore(reopened, 'activeSession')).toEqual([]);
-  expect(await readStore(reopened, 'cycle')).toMatchObject([
-    { id: 'cycle', completedFocusSessions: 1, pendingBreak: 'short' },
-  ]);
 });
 
 test('retrying a failed pause cannot overwrite a newer running revision', async ({
   page,
-  context,
 }) => {
   await page.addInitScript(() => {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value, key) {
-      if (this.name === 'activeSession' && value?.status === 'paused')
+      if (
+        this.name === 'deviceLocal' &&
+        key === 'focus-runtime:1' &&
+        value?.active?.status === 'paused'
+      )
         throw new DOMException('Full', 'QuotaExceededError');
       return put.call(this, value, key);
     };
@@ -225,17 +213,47 @@ test('retrying a failed pause cannot overwrite a newer running revision', async 
   await control(page, 'Pause').click();
   const retry = control(page, 'Retry timer action');
   await expect(retry).toBeVisible();
-  const peer = await context.newPage();
-  await peer.goto('/focus');
-  await control(peer, 'Pause').click();
-  await control(peer, 'Resume').click();
-  await expect(control(peer, 'Pause')).toBeVisible();
-  const [latest] = await readStore(peer, 'activeSession');
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        if (
+          location.hostname !== '127.0.0.1' &&
+          location.hostname !== 'localhost'
+        )
+          throw new Error('Use a disposable loopback workspace.');
+        const open = indexedDB.open('doop-development-v6', 6);
+        open.onupgradeneeded = () => open.transaction?.abort();
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('deviceLocal', 'readwrite');
+          const store = tx.objectStore('deviceLocal');
+          const key = 'focus-runtime:1';
+          const read = store.get(key);
+          read.onsuccess = () => {
+            const row = read.result;
+            const revision = crypto.randomUUID();
+            row.revision = revision;
+            row.active.timing.revision = revision;
+            store.put(row, key);
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onabort = () => {
+            db.close();
+            reject(tx.error);
+          };
+        };
+      }),
+  );
+  const [latest] = await readStore(page, 'activeSession');
   await retry.press('Enter');
   await expect(
     page.getByText('The timer changed in another tab.', { exact: false }),
   ).toBeVisible();
-  await expect(control(page, 'Pause')).toBeFocused();
+  await expect(control(page, 'Check timing again')).toBeFocused();
   expect((await readStore(page, 'activeSession'))[0]).toEqual(latest);
 });
 
@@ -243,12 +261,12 @@ test('failed completion rolls back all stores and keyboard retry preserves then 
   page,
 }) => {
   await page.addInitScript(() => {
-    const put = IDBObjectStore.prototype.put;
+    const add = IDBObjectStore.prototype.add;
     let failures = 2;
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (this.name === 'cycle' && failures-- > 0)
+    IDBObjectStore.prototype.add = function (value, key) {
+      if (this.name === 'sessions' && failures-- > 0)
         throw new DOMException('Full', 'QuotaExceededError');
-      return put.call(this, value, key);
+      return add.call(this, value, key);
     };
   });
   await page.clock.install();
@@ -300,12 +318,15 @@ test('invalid persisted anchors show a distinct error and the original record is
       taskTitleSnapshot: null,
     };
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open('doop-workspace');
+      const request = indexedDB.open('doop-development-v6', 6);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         const db = request.result;
-        const tx = db.transaction('activeSession', 'readwrite');
-        tx.objectStore('activeSession').put(row);
+        const tx = db.transaction('deviceLocal', 'readwrite');
+        tx.objectStore('deviceLocal').put(
+          row,
+          'application:focus-checkpoint:1',
+        );
         tx.oncomplete = () => {
           db.close();
           resolve();

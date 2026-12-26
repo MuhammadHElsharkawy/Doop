@@ -8,6 +8,7 @@ import {
   toLocalDate,
 } from '../clock/local-date';
 import {
+  StaleWorkspaceError,
   WorkspaceDatabase,
   type StorageStatus,
 } from '../database/workspace-database';
@@ -254,13 +255,13 @@ describe('workspace repositories', () => {
         type,
       );
     };
-    await apply('pause', 2000);
-    await apply('save', 3000);
+    await apply('pause', 62_000);
+    await apply('save', 63_000);
     expect(await repositories.sessions.list()).toMatchObject([
       {
         taskId: task.id,
         taskTitleSnapshot: 'Before save',
-        actualDurationSeconds: 2,
+        actualDurationSeconds: 62,
       },
     ]);
     await repositories.tasks.update(
@@ -342,6 +343,80 @@ describe('workspace repositories', () => {
     expect(await repositories.tasks.list({ includeDeleted: true })).toEqual([
       { ...task, title: 'Edited', deletedAt: now },
     ]);
+    expect(await repositories.sessions.get(session.id)).toEqual(session);
+  });
+
+  it('detaches an active timer atomically and fences Undo to its exact tombstone', async () => {
+    await repositories.tasks.add(task);
+    await repositories.sessions.saveIfAbsent(session);
+    const active = {
+      id: 'active',
+      sessionId: 'focus-in-flight',
+      type: 'timer',
+      status: 'running',
+      startedAt: now,
+      resumedAt: now,
+      accumulatedActiveMs: 0,
+      plannedDurationMs: 1500000,
+      taskId: task.id,
+      taskTitleSnapshot: task.title,
+    } as const;
+    await repositories.activeSession.save(active);
+    await repositories.cycle.save({
+      id: 'cycle',
+      completedFocusSessions: 2,
+      pendingBreak: null,
+    });
+    const before = await repositories.focusSnapshot();
+
+    const put = IDBObjectStore.prototype.put;
+    const fault = vi
+      .spyOn(IDBObjectStore.prototype, 'put')
+      .mockImplementation(function (this: IDBObjectStore, value, key) {
+        if (this.name === 'activeSession')
+          throw new DOMException(
+            'Injected write failure',
+            'QuotaExceededError',
+          );
+        return put.call(this, value, key);
+      });
+    try {
+      await expect(
+        repositories.tasks.deleteForUndo(task.id, now, 0, task),
+      ).rejects.toHaveProperty('name', 'QuotaExceededError');
+    } finally {
+      fault.mockRestore();
+    }
+    expect(await repositories.tasks.get(task.id)).toEqual(task);
+    expect(await repositories.focusSnapshot()).toEqual(before);
+    const first = await repositories.tasks.deleteForUndo(task.id, now, 0, task);
+    if (!first) throw new Error('Missing first tombstone');
+    const detached = { ...active, taskId: null, taskTitleSnapshot: null };
+    expect(await repositories.focusSnapshot()).toMatchObject({
+      active: detached,
+      cycle: before.cycle,
+    });
+    expect(await repositories.sessions.get(session.id)).toEqual(session);
+    const restored = await repositories.tasks.undoDelete(first, now, 0);
+    expect(restored).toMatchObject({
+      id: task.id,
+      createdAt: task.createdAt,
+      deletedAt: null,
+    });
+    const second = await repositories.tasks.deleteForUndo(
+      task.id,
+      now,
+      0,
+      task,
+    );
+    if (!second) throw new Error('Missing second tombstone');
+    expect(second.deletedAt).not.toBe(first.deletedAt);
+    expect(await repositories.tasks.undoDelete(first, now, 0)).toBeUndefined();
+    expect(await repositories.tasks.get(task.id)).toEqual(second);
+    await expect(
+      repositories.tasks.undoDelete(second, now, 1),
+    ).rejects.toBeInstanceOf(StaleWorkspaceError);
+    expect((await repositories.focusSnapshot()).active).toEqual(detached);
     expect(await repositories.sessions.get(session.id)).toEqual(session);
   });
 

@@ -9,14 +9,23 @@ import {
 } from '@angular/core';
 import type { WorkspaceSettings } from '../../core/domain/workspace-records';
 import { LocalizationService } from '../../core/localization/localization.service';
+import {
+  defaultDurationGoal,
+  validGoalMinutes,
+  type GoalPreference,
+} from '../../core/domain/duration-goals';
+import { DurationGoalsService } from '../../core/persistence/duration-goals.service';
 import { PersistenceService } from '../../core/persistence/persistence.service';
+import type { FocusCuePreferences } from '../../core/persistence/workspace.repository';
+import { cueSound } from '../../core/workspace-v6/mixed-contract';
+import { FocusCuesService } from '../focus/application/focus-cues.service';
 import { FocusTimerService } from '../focus/application/focus-timer.service';
 import { ambientSounds } from '../focus/domain/ambient-audio';
 import {
-  positiveInteger,
   validBreakSetting,
   validFocusMinutes,
 } from '../focus/domain/focus-settings';
+import { focusMessages } from '../focus/pages/focus-messages';
 import { settingsMessages } from './settings-messages';
 
 const numericFields = [
@@ -52,14 +61,6 @@ const numericFields = [
     max: 12,
     step: 1,
   },
-  {
-    key: 'dailyGoal',
-    label: 'goal',
-    error: 'invalidGoal',
-    min: 1,
-    max: Number.MAX_SAFE_INTEGER,
-    step: 1,
-  },
 ] as const;
 type NumericField = (typeof numericFields)[number];
 type Patch = Partial<Omit<WorkspaceSettings, 'id'>>;
@@ -70,8 +71,44 @@ type Patch = Partial<Omit<WorkspaceSettings, 'id'>>;
   templateUrl: './workspace-settings.component.html',
 })
 export class WorkspaceSettingsComponent {
-  private readonly locale = inject(LocalizationService);
+  protected readonly locale = inject(LocalizationService);
   protected readonly timer = inject(FocusTimerService);
+  protected readonly cueService = inject(FocusCuesService);
+  protected readonly goals = inject(DurationGoalsService);
+  protected readonly cueText = computed(
+    () => focusMessages[this.locale.language()],
+  );
+  protected readonly cueOptions = [
+    { value: 'bell', label: 'bell' },
+    { value: 'chime', label: 'chime' },
+    { value: 'soft-tone', label: 'softTone' },
+  ] as const;
+  protected readonly cueDraft = signal<FocusCuePreferences | null>(null);
+  protected readonly cueSaving = signal(false);
+  protected readonly cueValues = computed(
+    () => this.cueDraft() ?? this.timer.cues(),
+  );
+  protected readonly goalDraft = signal<GoalPreference | null>(null);
+  protected readonly goalSaving = signal(false);
+  protected readonly goalInvalid = signal(false);
+  protected readonly goalValues = computed(
+    () => this.goalDraft() ?? this.goals.today() ?? defaultDurationGoal,
+  );
+  readonly unresolved = computed(
+    () =>
+      !!(
+        this.pending() ||
+        this.cueDraft() ||
+        this.goalDraft() ||
+        this.goalInvalid()
+      ),
+  );
+  readonly available = this.timer.ready;
+  readonly weekStarts = [
+    { value: 6, label: 'saturday' },
+    { value: 0, label: 'sunday' },
+    { value: 1, label: 'monday' },
+  ] as const;
   protected readonly text = computed(
     () => settingsMessages[this.locale.language()],
   );
@@ -88,20 +125,83 @@ export class WorkspaceSettingsComponent {
   protected readonly invalid = signal<
     Partial<Record<NumericField['key'] | 'ambientVolume', boolean>>
   >({});
-  protected readonly pending = signal<Patch | null>(null);
-  protected readonly saving = signal(false);
+  readonly pending = signal<Patch | null>(null);
+  private pendingGeneration: number | null = null;
+  readonly saving = signal(false);
+  readonly weekStart = computed(
+    () =>
+      this.pending()?.weekStartsOn ?? this.timer.settings().weekStartsOn ?? 6,
+  );
   protected readonly saved = signal(false);
 
   constructor() {
     const persistence = inject(PersistenceService);
+    this.cueService.refreshPermission();
     effect(() => {
       if (!persistence.replacementRevision()) return;
       untracked(() => {
         this.invalid.set({});
         this.pending.set(null);
         this.saved.set(false);
+        this.cueDraft.set(null);
+        this.goalDraft.set(null);
+        this.goalInvalid.set(false);
       });
     });
+  }
+
+  protected toggleCue(kind: 'focus' | 'break', enabled: boolean) {
+    void this.saveCues({
+      ...this.cueValues(),
+      [kind === 'focus' ? 'focusEnabled' : 'breakEnabled']: enabled,
+    });
+  }
+
+  protected changeCue(kind: 'focus' | 'break', sound: string) {
+    if (sound && !cueSound(sound)) return;
+    if (sound) void this.cueService.unlockAudio();
+    void this.saveCues({
+      ...this.cueValues(),
+      [kind === 'focus' ? 'focusSound' : 'breakSound']: sound || null,
+    });
+  }
+
+  protected changeCueVolume(value: number) {
+    if (Number.isInteger(value) && value >= 0 && value <= 100)
+      void this.saveCues({ ...this.cueValues(), volume: value });
+  }
+
+  protected async saveCues(draft: FocusCuePreferences | null) {
+    if (!draft || this.cueSaving()) return;
+    this.cueDraft.set(draft);
+    this.cueSaving.set(true);
+    try {
+      await this.timer.configure({}, this.timer.settingsGeneration(), draft);
+      this.cueDraft.set(null);
+    } catch {
+      // Keep the uncommitted values available for retry.
+    } finally {
+      this.cueSaving.set(false);
+    }
+  }
+
+  protected async saveGoal(preference: GoalPreference | null) {
+    if (!preference || this.goalSaving()) return;
+    this.goalInvalid.set(!validGoalMinutes(preference.targetMinutes));
+    if (this.goalInvalid()) {
+      this.goalDraft.set(preference);
+      return;
+    }
+    this.goalDraft.set(preference);
+    this.goalSaving.set(true);
+    try {
+      await this.goals.save(preference);
+      this.goalDraft.set(null);
+    } catch {
+      // Keep the uncommitted values available for retry.
+    } finally {
+      this.goalSaving.set(false);
+    }
   }
 
   protected numberChanged(
@@ -112,11 +212,9 @@ export class WorkspaceSettingsComponent {
     const valid =
       field.key === 'focusDurationMinutes'
         ? validFocusMinutes(number)
-        : field.key === 'dailyGoal'
-          ? positiveInteger(number)
-          : field.key === 'ambientVolume'
-            ? Number.isFinite(number) && number >= 0 && number <= 100
-            : validBreakSetting(number, field.max);
+        : field.key === 'ambientVolume'
+          ? Number.isFinite(number) && number >= 0 && number <= 100
+          : validBreakSetting(number, field.max);
     this.invalid.update((state) => ({ ...state, [field.key]: !valid }));
     if (valid) void this.save({ [field.key]: number });
   }
@@ -126,14 +224,23 @@ export class WorkspaceSettingsComponent {
       void this.save({ breakTransition: value });
   }
 
+  changeWeekStart(value: string): void {
+    const day = this.weekStarts.find(
+      (choice) => String(choice.value) === value,
+    );
+    if (day) void this.save({ weekStartsOn: day.value });
+  }
+
   protected sound(value: string): void {
     void this.save({
       ambientSound: this.sounds.find((sound) => sound === value) ?? null,
     });
   }
 
-  protected async save(patch: Patch | null): Promise<void> {
+  async save(patch: Patch | null): Promise<void> {
     if (!patch) return;
+    if (!this.pending())
+      this.pendingGeneration = this.timer.settingsGeneration();
     this.pending.set({ ...this.pending(), ...patch });
     if (this.saving()) return;
     this.saved.set(false);
@@ -141,7 +248,7 @@ export class WorkspaceSettingsComponent {
     try {
       let draft = this.pending();
       while (draft) {
-        await this.timer.configure(draft);
+        await this.timer.configure(draft, this.pendingGeneration);
         if (draft === this.pending()) this.pending.set(null);
         draft = this.pending();
       }

@@ -22,7 +22,8 @@ import { HabitFormComponent } from './habit-form.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-dialog
-      [heading]="history() ? text().edit : text().add"
+      [class.habit-creation]="!history()"
+      [heading]="history() ? text().edit : text().createHeading"
       [closeLabel]="locale.text().close"
       [busy]="saving()"
       [fullHeightSheet]="true"
@@ -53,9 +54,11 @@ export class HabitEditorComponent {
   protected readonly today = this.habits.today;
   protected readonly dialog = viewChild.required(DialogComponent);
   private ids?: { habit: string; schedule: string };
+  private generation: number | null = null;
 
   open(trigger: HTMLElement, history: HabitHistory | null = null): void {
     this.history.set(history);
+    this.generation = this.habits.generationFor(history?.habit);
     this.ids = undefined;
     this.failed.set(false);
     this.opened.set(true);
@@ -76,6 +79,7 @@ export class HabitEditorComponent {
         this.history()?.habit ?? null,
         this.ids.habit,
         this.ids.schedule,
+        this.generation,
       );
       this.dialog().close();
       this.saved.emit();

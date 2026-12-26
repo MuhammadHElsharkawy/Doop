@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core';
 import { LocalCalendarService } from '../clock/local-calendar.service';
-import { dailyFocus, defaultDailyFocusGoal } from '../domain/focus-metrics';
+import { focusTotals, type FocusEvidence } from '../domain/focus-metrics';
 import type { FocusSession } from '../domain/workspace-records';
 import { PersistenceService } from './persistence.service';
 
@@ -18,52 +18,49 @@ export class FocusHistoryService {
   private readonly document = inject(DOCUMENT);
   private readonly persistence = inject(PersistenceService);
   private readonly repository = this.persistence.repositories.sessions;
-  private readonly rows = signal<FocusSession[] | null>(null);
+  private readonly snapshot = signal<{
+    rows: FocusSession[];
+    evidence: FocusEvidence;
+  } | null>(null);
   private readonly state = signal<'loading' | 'ready' | 'error'>('loading');
   private readonly calendar = inject(LocalCalendarService);
-  private readonly target = signal<number | 'loading' | 'error'>('loading');
   private request = 0;
-  private goalRequest = 0;
   private retrying = false;
   private readonly channel =
     typeof BroadcastChannel === 'undefined'
       ? undefined
-      : new BroadcastChannel('doop-focus-history');
+      : this.persistence.workspaceChannel('focus-history');
 
-  readonly sessions = this.rows.asReadonly();
+  readonly sessions = computed(() => this.snapshot()?.rows ?? null);
+  readonly evidence = computed(() => this.snapshot()?.evidence ?? null);
   readonly status = this.state.asReadonly();
-  readonly goal = this.target.asReadonly();
   readonly today = computed(() => {
-    const rows = this.sessions();
-    return rows === null ? null : dailyFocus(rows, this.calendar.today());
+    const snapshot = this.snapshot();
+    if (!snapshot) return null;
+    return focusTotals(snapshot.rows, snapshot.evidence, this.calendar.today());
   });
 
   constructor() {
     effect(() => {
       if (!this.persistence.replacementRevision()) return;
       untracked(() => {
-        this.rows.set(null);
+        this.snapshot.set(null);
         this.state.set('loading');
-        this.target.set('loading');
         void this.refresh();
-        void this.refreshGoal();
       });
     });
     effect(() => {
       if (this.persistence.status() !== 'ready' || this.retrying) return;
       untracked(() => {
         if (this.status() === 'error') void this.refresh();
-        if (this.goal() === 'error') void this.refreshGoal();
       });
     });
     const resume = () => {
       if (this.document.visibilityState !== 'visible') return;
       void this.refresh();
-      void this.refreshGoal();
     };
     if (this.channel)
       this.channel.onmessage = (event: MessageEvent<unknown>) => {
-        if (event.data === 'goal') void this.refreshGoal();
         if (event.data === 'changed') void this.refresh();
       };
     this.document.addEventListener('visibilitychange', resume);
@@ -76,19 +73,28 @@ export class FocusHistoryService {
       this.document.defaultView?.removeEventListener('pageshow', resume);
     });
     void this.refresh();
-    void this.refreshGoal();
   }
+
+  private readonly rowGenerations = new WeakMap<FocusSession, number>();
 
   async refresh(): Promise<void> {
     const request = ++this.request;
     try {
-      const rows = await this.repository.list();
+      const { rows, metadata, evidence } =
+        await this.repository.historySnapshot();
       if (request !== this.request) return;
-      this.rows.set(rows);
+      this.persistence.observeMetadata(metadata);
+      for (const row of rows) this.rowGenerations.set(row, metadata.generation);
+      this.snapshot.set({
+        rows,
+        evidence: new Map(
+          evidence.map(({ sessionId, segments }) => [sessionId, segments]),
+        ),
+      });
       this.state.set('ready');
     } catch {
       if (request !== this.request) return;
-      this.rows.set(null);
+      this.snapshot.set(null);
       this.state.set('error');
     }
   }
@@ -97,25 +103,9 @@ export class FocusHistoryService {
     this.retrying = true;
     try {
       await this.persistence.retry();
-      await Promise.all([this.refresh(), this.refreshGoal()]);
+      await this.refresh();
     } finally {
       this.retrying = false;
-    }
-  }
-
-  goalChanged(): void {
-    this.channel?.postMessage('goal');
-    void this.refreshGoal();
-  }
-
-  async refreshGoal(): Promise<void> {
-    const request = ++this.goalRequest;
-    try {
-      const settings = await this.persistence.repositories.readFocusSettings();
-      if (request === this.goalRequest)
-        this.target.set(settings?.dailyGoal ?? defaultDailyFocusGoal);
-    } catch {
-      if (request === this.goalRequest) this.target.set('error');
     }
   }
 
@@ -124,8 +114,19 @@ export class FocusHistoryService {
     await this.refresh();
   }
 
-  async remove(id: string): Promise<void> {
-    await this.repository.delete(id);
-    await this.changed();
+  async edit(
+    session: FocusSession,
+    change: 'delete' | { taskId: string | null } | { undoRevision: number },
+  ) {
+    const generation = this.rowGenerations.get(session);
+    if (generation === undefined) return 'conflict' as const;
+    const result = await this.repository.editHistory(
+      session,
+      generation,
+      change,
+    );
+    if (result === 'saved' || typeof result === 'number') await this.changed();
+    else if (result === 'conflict') await this.refresh();
+    return result;
   }
 }

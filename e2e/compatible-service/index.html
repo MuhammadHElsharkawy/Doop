@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Doop compatibility service</title>
+    <link rel="stylesheet" href="./__CSS__" integrity="__CSS_SRI__" />
+    <script defer src="./__JS__" integrity="__JS_SRI__"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Doop compatibility service</h1>
+      <p>__VERSION__</p>
+      <p id="status" role="status" aria-atomic="true">
+        Checking the committed workspace.
+      </p>
+      <p id="error" role="alert" aria-atomic="true"></p>
+      <div class="actions">
+        <button id="refresh">Refresh workspace</button>
+        <button id="retry" hidden>Retry last save</button>
+        <button id="export" disabled>Prepare Backup v3</button>
+        <button id="cancel" hidden>Cancel export</button>
+        <a id="download" download="doop-compatible-v3.json" hidden
+          >Download Backup v3</a
+        >
+      </div>
+      <p>
+        Backup v3 includes saved Focus history. Keep this browser profile to
+        recover a live timer.
+      </p>
+      <nav id="destinations" aria-label="Workspace" hidden></nav>
+      <section id="view" aria-labelledby="view-title" hidden></section>
+    </main>
+  </body>
+</html>

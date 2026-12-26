@@ -3,6 +3,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   DOCUMENT,
+  DestroyRef,
   Component,
   computed,
   ElementRef,
@@ -46,6 +47,17 @@ import { IconComponent } from './shared/ui/icon.component';
 export class AppComponent {
   constructor() {
     inject(FocusTimerService);
+    const compactViewport = this.document.defaultView?.matchMedia?.(
+      '(min-width: 48rem) and (max-width: 63.999rem)',
+    );
+    if (compactViewport) {
+      const update = () => this.compactByFit.set(compactViewport.matches);
+      update();
+      compactViewport.addEventListener('change', update);
+      inject(DestroyRef).onDestroy(() =>
+        compactViewport.removeEventListener('change', update),
+      );
+    }
     inject(Router)
       .events.pipe(takeUntilDestroyed())
       .subscribe((event) => {
@@ -64,6 +76,9 @@ export class AppComponent {
           );
         } else if (event instanceof NavigationEnd) {
           this.failedRoute.set(null);
+          this.overviewRoute.set(
+            /^\/overview(?:[?#]|$)/.test(event.urlAfterRedirects),
+          );
         }
       });
   }
@@ -72,7 +87,13 @@ export class AppComponent {
   protected readonly preferences = inject(PreferencesService);
   protected readonly persistence = inject(PersistenceService);
   protected readonly destinations = destinations;
-  protected readonly compact = signal(false);
+  protected readonly overviewRoute = signal(false);
+  protected readonly settingsRequested = signal(false);
+  private readonly compactByFit = signal(false);
+  private readonly compactPreference = signal<boolean | null>(null);
+  protected readonly compact = computed(
+    () => this.compactPreference() ?? this.compactByFit(),
+  );
   protected readonly failedRoute = signal<string | null>(null);
   protected readonly storageNotice = computed(() => {
     const text = this.text();
@@ -104,7 +125,7 @@ export class AppComponent {
   private activated = false;
 
   protected toggleSidebar(): void {
-    this.compact.update((value) => !value);
+    this.compactPreference.set(!this.compact());
   }
 
   protected skipToMain(event: MouseEvent): void {

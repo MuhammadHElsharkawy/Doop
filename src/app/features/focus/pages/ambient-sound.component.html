@@ -44,7 +44,10 @@
         type="button"
         class="task-button"
         [attr.aria-disabled]="
-          !sound() || playing() || player.status() === 'playing'
+          !player.supported ||
+          !sound() ||
+          playing() ||
+          player.status() === 'playing'
         "
         (click)="play()"
       >
@@ -68,7 +71,7 @@
       </button>
     </div>
     <p class="mt-2 text-sm text-muted" role="status">
-      {{ text()[player.status()] }}
+      {{ player.supported ? text()[player.status()] : text().audioUnsupported }}
     </p>
     @if (playError()) {
       <p class="mt-2 task-error" role="alert">{{ text().soundError }}</p>

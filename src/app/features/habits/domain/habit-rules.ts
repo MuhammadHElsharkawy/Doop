@@ -15,14 +15,18 @@ import {
   type HabitSchedule,
 } from '../../../core/domain/workspace-records';
 
+import type { HabitConfiguration } from '../../../core/workspace-v6/habit-activity';
+
 export interface HabitDraft {
+  configuration?: HabitConfiguration;
   name: string;
   description: string | null;
   startDate: LocalDate;
   weekdays: HabitSchedule['weekdays'];
 }
 
-export type HabitField = 'name' | 'startDate' | 'weekdays';
+export type HabitField =
+  'name' | 'startDate' | 'weekdays' | 'target' | 'unit' | 'weeklyDays';
 
 export function validateHabitDraft(
   name: string,

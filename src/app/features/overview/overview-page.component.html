@@ -1,21 +1,78 @@
-<header>
-  <h1 class="page-title">{{ locale.text().overview }}</h1>
-  <p class="mt-3 text-lg font-semibold">{{ greeting() }}</p>
-  <time class="text-muted" [attr.datetime]="calendar.today()">{{
-    dateLabel()
-  }}</time>
-</header>
-
-<section class="mt-8" aria-labelledby="daily-summary">
-  <div class="task-section-heading">
-    <h2 id="daily-summary">{{ copy().summary }}</h2>
+<header class="overview-header">
+  <div class="min-w-0">
+    <h1 class="page-title overview-title">{{ locale.text().overview }}</h1>
+    <p class="overview-greeting">{{ greeting() }}</p>
+    <time [attr.datetime]="calendar.today()">{{ dateLabel() }}</time>
   </div>
+  <button
+    #createButton
+    type="button"
+    class="icon-button create-trigger"
+    [attr.aria-label]="copy().quickActions"
+    [title]="copy().openActions"
+    popovertarget="overview-create"
+  >
+    <app-icon class="create-plus desktop-plus" name="desktop-create-plus" />
+    <app-icon class="create-plus mobile-plus" name="plus" />
+    <app-icon class="create-close" name="create-close" />
+  </button>
+  <div
+    #createPanel
+    id="overview-create"
+    class="shell-popover create-panel"
+    popover
+  >
+    <button
+      class="shell-popover-action"
+      type="button"
+      [disabled]="tasks.busy() || tasks.status() !== 'ready'"
+      [attr.aria-label]="copy().newTask"
+      (click)="createPanel.hidePopover(); editor.open(createButton)"
+    >
+      <app-icon name="create-task" />{{ copy().task }}
+    </button>
+    <button
+      class="shell-popover-action"
+      type="button"
+      [disabled]="habits.busy() || habits.status() !== 'ready'"
+      [attr.aria-label]="copy().newHabit"
+      (click)="
+        createPanel.hidePopover();
+        habitSaved.set(false);
+        habitEditor.open(createButton)
+      "
+    >
+      <app-icon name="create-habit" />{{ copy().habit }}
+    </button>
+    <a
+      class="shell-popover-action start-focus"
+      [attr.aria-label]="copy().openFocus"
+      routerLink="/focus"
+      (click)="createPanel.hidePopover()"
+    >
+      <span class="start-focus-icon" aria-hidden="true">▷</span
+      >{{ copy().focus }}
+    </a>
+  </div>
+</header>
+@if (habitSaved()) {
+  <p class="mt-2 text-sm text-muted" role="status">
+    {{ locale.habits().saved }}
+  </p>
+}
+
+<section class="overview-summary" aria-labelledby="daily-summary">
+  <h2 #summaryHeading id="daily-summary" tabindex="-1">{{ copy().summary }}</h2>
   @if (loadingSummary()) {
     <p class="mb-2 text-sm text-muted" role="status">{{ copy().loading }}</p>
   }
-  <dl class="task-summary">
+  <dl class="overview-metrics">
     <div>
-      <dt>{{ copy().tasksCompleted }}</dt>
+      <dt class="metric-label">
+        <app-icon name="summary-tasks" />
+        <span aria-hidden="true">{{ copy().tasks }}</span>
+        <span class="sr-only">{{ copy().tasksCompleted }}</span>
+      </dt>
       <dd>
         @if (tasks.dueToday(); as due) {
           {{ ratio(due) }}
@@ -26,7 +83,11 @@
       </dd>
     </div>
     <div>
-      <dt>{{ copy().habitsCompleted }}</dt>
+      <dt class="metric-label">
+        <app-icon name="summary-habits" />
+        <span aria-hidden="true">{{ copy().habits }}</span>
+        <span class="sr-only">{{ copy().habitsCompleted }}</span>
+      </dt>
       <dd>
         @if (habits.status() === 'ready') {
           {{ ratio(habits.todayTotals()) }}
@@ -37,10 +98,28 @@
       </dd>
     </div>
     <div>
-      <dt>{{ copy().focusTime }}</dt>
+      <dt class="metric-label">
+        <app-icon name="timer" />
+        <span aria-hidden="true">{{ copy().focus }}</span>
+        <span class="sr-only">{{ copy().focusTime }}</span>
+      </dt>
       <dd>
-        @if (focus.today(); as today) {
-          {{ formatDuration()(today.seconds) }}
+        @if (focusMetric(); as metric) {
+          <span
+            class="focus-value"
+            [class.focus-value-with-goal]="metric.target"
+            aria-hidden="true"
+            [title]="metric.description"
+            >{{ metric.duration }}
+            @if (metric.target; as target) {
+              <span
+                class="focus-target"
+                [class.focus-target-separate]="target.separate"
+                >{{ ' ' + target.text }}</span
+              >
+            }
+          </span>
+          <span class="sr-only">{{ metric.description }}</span>
         } @else {
           <span aria-hidden="true">—</span
           ><span class="sr-only">{{ copy().unavailable }}</span>
@@ -48,123 +127,146 @@
       </dd>
     </div>
   </dl>
+  @if (focus.status() === 'error') {
+    <p class="mt-2 task-error" role="alert">{{ copy().focusError }}</p>
+    <button
+      class="task-button mt-2"
+      type="button"
+      [attr.aria-disabled]="retryingFocus()"
+      (click)="!retryingFocus() && retryFocus(summaryHeading)"
+    >
+      {{ copy().retryFocus }}
+    </button>
+  }
 </section>
 
-<div class="overview-columns mt-8">
-  <section class="min-w-0" aria-labelledby="today-tasks">
-    <div class="task-section-heading">
+<div class="overview-columns">
+  <section
+    class="overview-panel overview-task-panel"
+    aria-labelledby="today-tasks"
+  >
+    <div class="overview-panel-heading">
       <h2 #tasksHeading id="today-tasks" tabindex="-1">
-        {{ text().todayTasks }}
+        {{ copy().todayTasks }}
       </h2>
-      <a class="task-button" routerLink="/tasks">{{ text().viewAll }}</a>
     </div>
-    <app-task-load-state>
-      @if (feedback(); as key) {
-        <div class="task-feedback flex flex-wrap items-center gap-2">
-          <span role="status">{{ text()[key] }}</span>
-          @if (undoTask()) {
-            <button
-              #undoButton
-              type="button"
-              class="task-button"
-              [disabled]="tasks.busy()"
-              (click)="undo()"
-            >
-              {{ text().undo }}
-            </button>
-          }
-        </div>
-      }
-      @if (failed()) {
-        <p class="notice task-error mb-3" role="alert">
-          {{ text().actionError }}
-        </p>
-      }
-      @if (tasks.overview().length) {
-        <app-task-list
-          [tasks]="tasks.overview()"
-          [today]="tasks.today()"
-          [busy]="tasks.busy()"
-          (toggleCompletion)="complete($event.task, $event.trigger)"
-        />
-      } @else {
-        <p class="notice text-muted">{{ text().noToday }}</p>
-      }
-    </app-task-load-state>
+    <div
+      #tasksScroll
+      class="overview-scroll"
+      role="group"
+      [attr.aria-label]="copy().todayTasks"
+    >
+      <app-task-load-state>
+        @if (feedback(); as key) {
+          <div class="overview-feedback">
+            @if (key === 'marked') {
+              <span class="task-check is-complete" aria-hidden="true"
+                ><app-icon name="tracking-check"
+              /></span>
+            }
+            <span role="status">{{ text()[key] }}</span>
+            @if (undoTask()) {
+              <button
+                #undoButton
+                type="button"
+                class="overview-undo"
+                [disabled]="tasks.busy()"
+                (click)="undo()"
+              >
+                {{ text().undo }}
+              </button>
+            }
+          </div>
+        }
+        @if (failed()) {
+          <p class="notice task-error mb-3" role="alert">
+            {{ text().actionError }}
+          </p>
+        }
+        @if (tasks.overview().length) {
+          <ul class="overview-tasks" role="list">
+            @for (task of tasks.overview(); track task.id) {
+              @let overdue = isOverdue(task, tasks.today());
+              <li class="overview-task">
+                <button
+                  #completeButton
+                  type="button"
+                  class="task-complete"
+                  [disabled]="tasks.busy()"
+                  [attr.aria-label]="text().complete + ' · ' + task.title"
+                  (click)="complete(task, completeButton)"
+                >
+                  <span class="task-check" aria-hidden="true"></span>
+                </button>
+                <a
+                  class="overview-task-link"
+                  [routerLink]="['/tasks', task.id]"
+                  [state]="{ fromOverview: true }"
+                  [attr.data-task-id]="task.id"
+                  [attr.aria-label]="task.title"
+                  [attr.aria-describedby]="
+                    'overview-task-date-' +
+                    $index +
+                    ' overview-task-priority-' +
+                    $index
+                  "
+                  (click)="rememberTask($event, task.id)"
+                >
+                  <h3 class="task-title">
+                    <bdi>{{ task.title }}</bdi>
+                  </h3>
+                  <p class="task-context">
+                    <span
+                      class="task-date"
+                      [class.overdue]="overdue"
+                      [id]="'overview-task-date-' + $index"
+                    >
+                      @if (task.dueDate; as date) {
+                        @if (overdue) {
+                          {{ text().overdue }} ·
+                        }
+                        <time [attr.datetime]="date">{{
+                          date === tasks.today()
+                            ? copy().dueToday
+                            : taskDate(date)
+                        }}</time>
+                      } @else {
+                        {{ text().undated }}
+                      }
+                    </span>
+                    <span
+                      class="task-priority-label"
+                      [attr.data-priority]="task.priority"
+                      [id]="'overview-task-priority-' + $index"
+                    >
+                      <span class="sr-only">{{ text().priority }}: </span>
+                      {{ text()[task.priority] }}
+                    </span>
+                  </p>
+                </a>
+              </li>
+            }
+          </ul>
+        } @else {
+          <div class="overview-empty">
+            <span class="overview-empty-icon">
+              <app-icon name="summary-tasks" />
+            </span>
+            <p>{{ copy().noTasks }}</p>
+          </div>
+        }
+      </app-task-load-state>
+    </div>
   </section>
-  <app-today-habits class="block min-w-0" [overview]="true" />
+  <app-today-habits class="overview-panel" [overview]="true">
+    <div class="overview-empty">
+      <span class="overview-empty-icon">
+        <app-icon name="summary-habits" />
+      </span>
+      <p>{{ locale.habits().overviewEmpty }}</p>
+    </div>
+  </app-today-habits>
 </div>
 
-<div class="overview-columns mt-8">
-  <section
-    class="task-list min-w-0 px-5 py-4"
-    aria-labelledby="overview-focus-goal"
-  >
-    <h2
-      #goalHeading
-      id="overview-focus-goal"
-      tabindex="-1"
-      class="text-lg font-semibold"
-    >
-      {{ goalTitle() }}
-    </h2>
-    @let target = focus.goal();
-    @if (workspaceUnavailable()) {
-      <p class="mt-2 text-muted">{{ copy().unavailable }}</p>
-    } @else if (target === 'error' || focus.status() === 'error') {
-      <p class="mt-2 task-error" role="alert">{{ copy().goalError }}</p>
-      <button
-        type="button"
-        class="task-button mt-2"
-        [attr.aria-disabled]="retryingGoal()"
-        #retryButton
-        (click)="retryGoal(goalHeading, retryButton)"
-      >
-        {{ copy().retryGoal }}
-      </button>
-    } @else if (target === 'loading' || focus.status() === 'loading') {
-      <p class="mt-2 text-muted" role="status">{{ copy().loadingGoal }}</p>
-    } @else if (focus.today(); as today) {
-      <app-focus-goal-progress
-        [count]="today.count"
-        [goal]="target"
-        [showTotal]="true"
-      />
-    }
-  </section>
-  <section class="min-w-0" aria-labelledby="overview-actions">
-    <div class="task-section-heading">
-      <h2 id="overview-actions">{{ copy().quickActions }}</h2>
-    </div>
-    <div class="flex flex-wrap gap-2">
-      <a class="task-button task-primary" routerLink="/focus">{{
-        copy().startFocus
-      }}</a>
-      <button
-        #addButton
-        class="task-button"
-        type="button"
-        [disabled]="tasks.busy() || tasks.status() !== 'ready'"
-        (click)="editor.open(addButton)"
-      >
-        <span aria-hidden="true">+</span>{{ text().addTask }}
-      </button>
-      <button
-        #addHabit
-        class="task-button"
-        type="button"
-        [disabled]="habits.busy() || habits.status() !== 'ready'"
-        (click)="habitSaved.set(false); habitEditor.open(addHabit)"
-      >
-        <span aria-hidden="true">+</span>{{ locale.habits().add }}
-      </button>
-    </div>
-    @if (habitSaved()) {
-      <p class="mt-2 text-sm text-muted" role="status">
-        {{ locale.habits().saved }}
-      </p>
-    }
-  </section>
-</div>
 <app-task-editor #editor (saved)="onSaved()" />
 <app-habit-editor #habitEditor (saved)="habitSaved.set(true)" />

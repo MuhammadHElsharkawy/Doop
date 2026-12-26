@@ -1,7 +1,7 @@
 import { isIsoInstant, type IsoInstant } from '../clock/local-date';
 import type { WorkspaceRecords } from '../domain/workspace-records';
 import { validScheduleHistory } from '../domain/habit-history';
-import type { Preferences } from '../preferences/preferences.service';
+import type { Preferences } from '../preferences/preferences.contract';
 import {
   choice,
   isPreferences,
@@ -57,19 +57,31 @@ const isLegacyBackup = object<LegacyBackup>({
 });
 
 export const maxBackupBytes = 64 * 1024 * 1024;
-const maxBackupStructure = 2_000_000;
-const maxBackupDepth = 16;
+export const maxBackupStructure = 2_000_000;
+export const maxBackupDepth = 16;
+
+type DecodeFailure =
+  | 'too-large'
+  | 'resource-limit'
+  | 'invalid-json'
+  | 'unsupported-version'
+  | 'invalid-data'
+  | 'invalid-references';
+
+export class BackupExportError extends Error {
+  constructor(
+    readonly reason:
+      DecodeFailure | 'serialization' | 'validation' | 'unexpected',
+  ) {
+    super('Backup export failed: ' + reason);
+  }
+}
 
 export type BackupDecodeResult =
   | { ok: true; backup: BackupV2 }
   | {
       ok: false;
-      reason:
-        | 'too-large'
-        | 'resource-limit'
-        | 'invalid-json'
-        | 'unsupported-version'
-        | 'invalid-data';
+      reason: DecodeFailure;
     };
 
 export function decodeBackup(json: string): BackupDecodeResult {
@@ -81,7 +93,7 @@ export function decodeBackup(json: string): BackupDecodeResult {
     return { ok: false, reason: 'too-large' };
   }
 
-  if (exceedsStructureLimit(json))
+  if (new BackupStructureBudget().exceededBy(json))
     return { ok: false, reason: 'resource-limit' };
 
   let value: unknown;
@@ -115,42 +127,125 @@ export function decodeBackup(json: string): BackupDecodeResult {
     }
   }
 
-  if (!isBackup(value) || !hasValidCollections(value))
+  if (!isBackup(value) || !hasUniqueRecords(value))
     return { ok: false, reason: 'invalid-data' };
+  if (!validScheduleHistory(value.habits, value.schedules))
+    return { ok: false, reason: 'invalid-references' };
   return { ok: true, backup: value };
 }
 
-function exceedsStructureLimit(json: string): boolean {
-  let depth = 0;
-  let structure = 0;
-  let quoted = false;
-  for (let index = 0; index < json.length; index++) {
-    const character = json.charCodeAt(index);
-    if (character === 34) quoted = !quoted;
-    else if (quoted && character === 92) index++;
-    else if (!quoted) {
-      if (character === 91 || character === 123) {
-        if (++depth > maxBackupDepth) return true;
-        structure++;
-      } else if (character === 93 || character === 125) depth--;
-      else if (character === 44 || character === 58) structure++;
-      if (structure > maxBackupStructure) return true;
+class BackupStructureBudget {
+  private depth = 0;
+  private structure = 0;
+  private quoted = false;
+  private escaped = false;
+
+  exceededBy(json: string): boolean {
+    for (let index = 0; index < json.length; index++) {
+      const character = json.charCodeAt(index);
+      if (this.quoted) {
+        if (this.escaped) this.escaped = false;
+        else if (character === 92) this.escaped = true;
+        else if (character === 34) this.quoted = false;
+      } else if (character === 34) this.quoted = true;
+      else if (character === 91 || character === 123) {
+        if (++this.depth > maxBackupDepth) return true;
+        this.structure++;
+      } else if (character === 93 || character === 125) this.depth--;
+      else if (character === 44 || character === 58) this.structure++;
+      if (this.structure > maxBackupStructure) return true;
     }
+    return false;
   }
-  return false;
+}
+
+export function serializeBackupValue(value: object | string): string {
+  try {
+    return JSON.stringify(value, (_key, part: unknown) => {
+      if (typeof part === 'string' && part.length > maxBackupBytes)
+        throw new BackupExportError('too-large');
+      if (
+        Object.is(part, -0) ||
+        (Array.isArray(part) && Object.keys(part).length !== part.length)
+      )
+        throw new BackupExportError('validation');
+      return part;
+    });
+  } catch (error) {
+    if (error instanceof BackupExportError) throw error;
+    throw new BackupExportError('serialization');
+  }
+}
+
+// Callers append whole JSON tokens or punctuation, never half a string token.
+export class BackupOutput {
+  private readonly structure = new BackupStructureBudget();
+  private readonly parts: Blob[] = [];
+  private pending = '';
+  private bytes = 0;
+
+  append(json: string): void {
+    if (this.pending.length + json.length > 256 * 1024) this.flush();
+    if (this.bytes + this.pending.length + json.length > maxBackupBytes)
+      throw new BackupExportError('too-large');
+    if (this.structure.exceededBy(json))
+      throw new BackupExportError('resource-limit');
+    this.pending += json;
+    if (this.pending.length >= 256 * 1024) this.flush();
+  }
+
+  private flush(): void {
+    if (!this.pending) return;
+    const part = new Blob([this.pending]);
+    this.bytes += part.size;
+    if (this.bytes > maxBackupBytes) throw new BackupExportError('too-large');
+    this.parts.push(part);
+    this.pending = '';
+  }
+
+  finish(): Blob {
+    this.flush();
+    return new Blob(this.parts, { type: 'application/json' });
+  }
+}
+
+export async function decodeBackupFile(
+  file: Blob,
+): Promise<BackupDecodeResult> {
+  if (file.size > maxBackupBytes) return { ok: false, reason: 'too-large' };
+  const bytes = await file.arrayBuffer();
+  return decodeBackup(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+}
+
+export async function validateBackupOutput(file: Blob): Promise<Blob> {
+  try {
+    const result = await decodeBackupFile(file);
+    if (!result.ok) throw new BackupExportError(result.reason);
+    return file;
+  } catch (error) {
+    if (error instanceof BackupExportError) throw error;
+    throw new BackupExportError('unexpected');
+  }
 }
 
 export function encodeBackup(backup: BackupV2): string {
   assertValidBackup(backup);
-  return JSON.stringify(backup);
+  const json = serializeBackupValue(backup);
+  const result = decodeBackup(json);
+  if (!result.ok) throw new BackupExportError(result.reason);
+  return json;
 }
 
 export function assertValidBackup(value: unknown): asserts value is BackupV2 {
-  if (!isBackup(value) || !hasValidCollections(value))
+  if (
+    !isBackup(value) ||
+    !hasUniqueRecords(value) ||
+    !validScheduleHistory(value.habits, value.schedules)
+  )
     throw new TypeError('Invalid backup');
 }
 
-function hasValidCollections(backup: BackupV2): boolean {
+function hasUniqueRecords(backup: BackupV2): boolean {
   const { tasks, habits, schedules, completions, sessions } = backup;
   const collections: (readonly { id: string }[])[] = [
     tasks,
@@ -174,5 +269,5 @@ function hasValidCollections(backup: BackupV2): boolean {
   )
     return false;
 
-  return validScheduleHistory(habits, schedules);
+  return true;
 }

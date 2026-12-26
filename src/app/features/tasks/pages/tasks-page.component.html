@@ -1,106 +1,274 @@
-<header class="task-heading">
-  <div>
-    <h1 class="page-title">{{ locale.text().tasks }}</h1>
-    <p class="mt-3 text-lg text-muted">{{ locale.text().tasksDescription }}</p>
-  </div>
-  <button
-    #addButton
-    class="task-button task-primary"
-    type="button"
-    [disabled]="tasks.busy() || tasks.status() !== 'ready'"
-    (click)="editor.open(addButton)"
-  >
-    <span aria-hidden="true">+</span>{{ text().addTask }}
-  </button>
-</header>
-
-<div class="mt-6">
-  <app-task-load-state>
-    <dl class="task-summary">
-      <div>
-        <dt>{{ text().total }}</dt>
-        <dd>{{ numbers().format(tasks.counts().total) }}</dd>
-      </div>
-      <div>
-        <dt>{{ text().pending }}</dt>
-        <dd>{{ numbers().format(tasks.counts().pending) }}</dd>
-      </div>
-      <div>
-        <dt>{{ text().completed }}</dt>
-        <dd>{{ numbers().format(tasks.counts().completed) }}</dd>
-      </div>
-    </dl>
-    <div class="task-tools">
-      <div class="task-field">
-        <label for="tasks-filter">{{ text().filter }}</label>
-        <select
-          #filter
-          id="tasks-filter"
-          (change)="tasks.setFilter(filter.value)"
-        >
-          @for (value of filters; track value) {
-            <option [value]="value" [selected]="tasks.view().filter === value">
-              {{ text()[value] }}
-            </option>
-          }
-        </select>
-      </div>
-      <div class="task-field">
-        <label for="tasks-sort">{{ text().sort }}</label>
-        <select #sort id="tasks-sort" (change)="tasks.setSort(sort.value)">
-          @for (value of sorts; track value) {
-            <option [value]="value" [selected]="tasks.view().sort === value">
-              {{ text()[value] }}
-            </option>
-          }
-        </select>
-      </div>
+<section #listContext tabindex="-1" [class.details-open]="detailsOpen()">
+  <header class="task-heading">
+    <div>
+      <h1 class="page-title">{{ locale.text().tasks }}</h1>
+      <p class="sr-only">
+        {{ locale.text().tasksDescription }}
+      </p>
     </div>
+    <button
+      #addButton
+      class="task-button task-primary create-record"
+      type="button"
+      [disabled]="tasks.busy() || tasks.status() !== 'ready'"
+      (click)="editor.open(addButton)"
+    >
+      <app-icon name="plus" />
+      <span class="create-record-label">{{ text().addTask }}</span>
+    </button>
+  </header>
 
-    @if (tasks.viewStorageError()) {
-      <p class="notice mb-3" role="alert">{{ text().viewError }}</p>
-    }
-    @if (tasks.sessionCounts() === null && tasks.counts().total > 0) {
-      <div class="notice mb-3 grid gap-2">
-        <p role="alert">{{ text().historyError }}</p>
-        <button
-          type="button"
-          class="task-button justify-self-start"
-          (click)="tasks.retry()"
-        >
-          {{ text().retry }}
-        </button>
+  <div class="mt-6">
+    <app-task-load-state>
+      <dl class="task-summary task-counts">
+        <div>
+          <dt>{{ text().total }}</dt>
+          <dd>{{ numbers().format(tasks.counts().total) }}</dd>
+        </div>
+        <div>
+          <dt>{{ text().pending }}</dt>
+          <dd>{{ numbers().format(tasks.counts().pending) }}</dd>
+        </div>
+        <div>
+          <dt>{{ text().completed }}</dt>
+          <dd>{{ numbers().format(tasks.counts().completed) }}</dd>
+        </div>
+      </dl>
+      <div class="task-toolbar">
+        <div class="task-field task-search-field">
+          <label for="task-search">{{ text().searchTasks }}</label>
+          <div class="task-search">
+            <input
+              #searchInput
+              id="task-search"
+              type="search"
+              dir="auto"
+              [placeholder]="text().searchTasks"
+              [value]="search()"
+              (input)="tasks.setSearch(searchInput.value)"
+            />
+            @if (search()) {
+              <button
+                type="button"
+                class="task-button"
+                (click)="tasks.setSearch(''); searchInput.focus()"
+              >
+                {{ text().clearSearch }}
+              </button>
+            }
+          </div>
+        </div>
+        <div class="task-tools">
+          <div class="task-field">
+            <label for="tasks-filter">{{ text().filter }}</label>
+            <select
+              #filter
+              id="tasks-filter"
+              (change)="tasks.setFilter(filter.value)"
+            >
+              @for (value of filters; track value) {
+                <option
+                  [value]="value"
+                  [selected]="tasks.view().filter === value"
+                >
+                  {{ text()[value] }}
+                </option>
+              }
+            </select>
+          </div>
+          <div class="task-field">
+            <label for="tasks-sort">{{ text().sort }}</label>
+            <select #sort id="tasks-sort" (change)="tasks.setSort(sort.value)">
+              @for (value of sorts; track value) {
+                <option
+                  [value]="value"
+                  [selected]="tasks.view().sort === value"
+                >
+                  {{ text()[value] }}
+                </option>
+              }
+            </select>
+          </div>
+        </div>
       </div>
-    }
-    @if (actionError()) {
-      <p class="notice task-error mb-3" role="alert">
-        {{ text().actionError }}
-      </p>
-    }
-    @if (feedback(); as key) {
-      <p class="task-feedback" role="status">{{ text()[key] }}</p>
-    }
 
-    @if (tasks.visible().length) {
-      <app-task-list
-        [tasks]="tasks.visible()"
-        [today]="tasks.today()"
-        [counts]="tasks.sessionCounts()"
-        [management]="true"
-        [busy]="tasks.busy()"
-        (toggleCompletion)="toggle($event.task, $event.trigger)"
-        (edit)="editor.open($event.trigger, $event.task)"
-        (remove)="
-          askDelete($event.task, $event.trigger, deleteDialog, cancelDelete)
+      <details
+        class="task-group"
+        [open]="
+          tasks.view().due !== 'any' ||
+          !!tasks.view().priority ||
+          !!tasks.view().tag
         "
-      />
-    } @else {
-      <p class="notice text-muted">
-        {{ tasks.counts().total === 0 ? text().noTasks : text().noMatching }}
-      </p>
-    }
-  </app-task-load-state>
-</div>
+      >
+        <summary>
+          {{ text().additionalFilters }}
+          @if (
+            tasks.view().due !== 'any' ||
+            tasks.view().priority ||
+            tasks.view().tag
+          ) {
+            · {{ text().filtersApplied }}
+          }
+        </summary>
+        <div class="task-tools">
+          <div class="task-field">
+            <label for="tasks-due-filter">{{ text().dueFilter }}</label>
+            <select
+              #due
+              id="tasks-due-filter"
+              (change)="tasks.setDue(due.value)"
+            >
+              @for (value of dueFilters; track value) {
+                <option [value]="value" [selected]="tasks.view().due === value">
+                  {{ text()[value] }}
+                </option>
+              }
+            </select>
+          </div>
+          <div class="task-field">
+            <label for="tasks-priority-filter">{{
+              text().priorityFilter
+            }}</label>
+            <select
+              #priority
+              id="tasks-priority-filter"
+              (change)="tasks.setPriority(priority.value)"
+            >
+              <option value="" [selected]="!tasks.view().priority">
+                {{ text().anyPriority }}
+              </option>
+              @for (value of priorities; track value) {
+                <option
+                  [value]="value"
+                  [selected]="tasks.view().priority === value"
+                >
+                  {{ text()[value] }}
+                </option>
+              }
+            </select>
+          </div>
+          <div class="task-field">
+            <label for="tasks-tag-filter">{{ text().tagFilter }}</label>
+            <select
+              #tag
+              id="tasks-tag-filter"
+              (change)="tasks.setTag(tag.value)"
+            >
+              <option value="" [selected]="!tasks.view().tag">
+                {{ text().anyTag }}
+              </option>
+              @if (
+                tasks.view().tag && !tasks.tags().includes(tasks.view().tag)
+              ) {
+                <option [value]="tasks.view().tag" selected>
+                  {{ tasks.view().tag }}
+                </option>
+              }
+              @for (value of tasks.tags(); track value) {
+                <option [value]="value" [selected]="tasks.view().tag === value">
+                  {{ value }}
+                </option>
+              }
+            </select>
+          </div>
+        </div>
+      </details>
+      @if (tasks.view().sort === 'manual' && !tasks.canMove()) {
+        <p class="text-muted" role="status">{{ text().manualFiltered }}</p>
+      }
+      @if (moveError()) {
+        <p class="notice task-error" role="alert">{{ text().moveError }}</p>
+      }
+
+      @if (tasks.viewStorageError()) {
+        <p class="notice mb-3" role="alert">{{ text().viewError }}</p>
+      }
+      @if (tasks.sessionCounts() === null && tasks.counts().total > 0) {
+        <div class="notice mb-3 grid gap-2">
+          <p role="alert">{{ text().historyError }}</p>
+          <button
+            type="button"
+            class="task-button justify-self-start"
+            (click)="tasks.retry()"
+          >
+            {{ text().retry }}
+          </button>
+        </div>
+      }
+      @if (actionError()) {
+        <p class="notice task-error mb-3" role="alert">
+          {{ text().actionError }}
+        </p>
+      }
+      @if (feedback(); as key) {
+        <div class="task-feedback flex flex-wrap items-center gap-2">
+          <span role="status">{{ text()[key] }}</span>
+          @if (undoable()) {
+            <button
+              #undoButton
+              type="button"
+              class="task-button"
+              [disabled]="tasks.busy()"
+              (click)="undo()"
+            >
+              {{ text().undo }}
+            </button>
+          }
+        </div>
+      }
+
+      @if (grouped().pending.length || grouped().completed.length) {
+        @for (group of groups; track group) {
+          @if (grouped()[group].length) {
+            <details
+              #groupDisclosure
+              class="task-group"
+              [open]="expanded()[group]"
+              (toggle)="setExpanded(group, groupDisclosure.open)"
+            >
+              <summary>
+                {{ text()[group] }}
+                <bdi>({{ numbers().format(grouped()[group].length) }})</bdi>
+              </summary>
+              <app-task-list
+                [tasks]="grouped()[group]"
+                [today]="tasks.today()"
+                [counts]="tasks.sessionCounts()"
+                [management]="true"
+                [manual]="tasks.canMove()"
+                (move)="moveTask($event.task, $event.delta)"
+                [busy]="tasks.busy()"
+                (detailsRequested)="rememberOrigin($event)"
+                (toggleCompletion)="toggle($event.task, $event.trigger)"
+                (edit)="editor.open($event.trigger, $event.task)"
+                (remove)="
+                  askDelete(
+                    $event.task,
+                    $event.trigger,
+                    deleteDialog,
+                    cancelDelete
+                  )
+                "
+              />
+            </details>
+          }
+        }
+      } @else {
+        <p class="notice text-muted" role="status">
+          {{
+            tasks.counts().total === 0
+              ? text().noTasks
+              : search().trim()
+                ? text().noSearchResults
+                : text().noMatching
+          }}
+        </p>
+      }
+    </app-task-load-state>
+  </div>
+</section>
+
+<router-outlet (activate)="detailsOpened()" (deactivate)="detailsClosed()" />
 
 <app-task-editor #editor (saved)="onSaved()" />
 <app-dialog

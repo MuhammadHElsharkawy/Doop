@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DOCUMENT,
   effect,
   ElementRef,
   inject,
@@ -10,15 +11,18 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { IconComponent } from '../../../shared/ui/icon.component';
 import { Title } from '@angular/platform-browser';
-import type { LocalDate } from '../../../core/clock/local-date';
-import { scheduleOn } from '../../../core/domain/habit-history';
-import type {
-  Habit,
-  HabitSchedule,
-} from '../../../core/domain/workspace-records';
+import { RouterLink, RouterOutlet } from '@angular/router';
+import {
+  addCalendarDays,
+  isLocalDate,
+  type LocalDate,
+} from '../../../core/clock/local-date';
+import { scheduleOn, weekdayOf } from '../../../core/domain/habit-history';
+import type { HabitSchedule } from '../../../core/domain/workspace-records';
 import { LocalizationService } from '../../../core/localization/localization.service';
-import { DialogComponent } from '../../../shared/ui/dialog.component';
+import { FocusTimerService } from '../../focus/application/focus-timer.service';
 import {
   HabitsService,
   type HabitHistory,
@@ -29,6 +33,7 @@ import {
   periodStart,
   weekdayNames,
 } from '../domain/habit-rules';
+import { HabitLifecycleComponent } from '../ui/habit-lifecycle.component';
 import { HabitEditorComponent } from '../ui/habit-editor.component';
 import { HabitLoadStateComponent } from '../ui/habit-load-state.component';
 import { TodayHabitsComponent } from '../ui/today-habits.component';
@@ -36,13 +41,19 @@ import { TodayHabitsComponent } from '../ui/today-habits.component';
 @Component({
   selector: 'app-habits-page',
   imports: [
-    DialogComponent,
+    IconComponent,
+    RouterLink,
+    RouterOutlet,
+    HabitLifecycleComponent,
     HabitEditorComponent,
     TodayHabitsComponent,
     HabitLoadStateComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrl: './habits-page.component.css',
+  styleUrls: [
+    './habits-page.component.css',
+    '../../../shared/ui/record-create-action.css',
+  ],
   templateUrl: './habits-page.component.html',
 })
 export class HabitsPageComponent {
@@ -52,6 +63,159 @@ export class HabitsPageComponent {
   protected readonly tab = signal<'today' | 'library'>('today');
   protected readonly filter = signal('active');
   protected readonly tabs = ['today', 'library'] as const;
+
+  protected readonly detailsOpen = signal(false);
+  private readonly document = inject(DOCUMENT);
+  private readonly listHeading =
+    viewChild.required<ElementRef<HTMLElement>>('listHeading');
+  private originId: string | undefined;
+  private listScroll = 0;
+
+  protected rememberOrigin(event: MouseEvent, id: string): void {
+    if (
+      event.button ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    this.originId = id;
+    this.listScroll = this.document.defaultView?.scrollY ?? 0;
+  }
+
+  protected openDetails(): void {
+    this.detailsOpen.set(true);
+    afterNextRender(() => this.document.defaultView?.scrollTo(0, 0), {
+      injector: this.injector,
+    });
+  }
+
+  protected closeDetails(): void {
+    this.detailsOpen.set(false);
+    afterNextRender(
+      () => {
+        const heading = this.listHeading().nativeElement;
+        if (!heading.isConnected || this.detailsOpen()) return;
+        const origin = Array.from(
+          this.document.querySelectorAll<HTMLAnchorElement>(
+            '[data-habit-origin]',
+          ),
+        ).find(
+          (link) =>
+            link.dataset['habitOrigin'] === this.originId &&
+            link.getClientRects().length,
+        );
+        this.document.defaultView?.scrollTo(0, this.listScroll);
+        (origin ?? heading).focus({ preventScroll: true });
+      },
+      { injector: this.injector },
+    );
+  }
+
+  protected readonly selected = signal<LocalDate | null>(null);
+  protected readonly date = computed(
+    () => this.selected() ?? this.habits.today(),
+  );
+  private readonly timer = inject(FocusTimerService);
+  private readonly stripLabel = computed(
+    () =>
+      new Intl.DateTimeFormat(this.locale.language(), {
+        dateStyle: 'full',
+        timeZone: 'UTC',
+        calendar: 'gregory',
+      }),
+  );
+  private readonly shortWeekday = computed(
+    () =>
+      new Intl.DateTimeFormat(this.locale.language(), {
+        weekday: 'short',
+        timeZone: 'UTC',
+        calendar: 'gregory',
+      }),
+  );
+  protected readonly previousWeek = computed(() => this.offsetDate(-7));
+  protected readonly nextWeek = computed(() => this.offsetDate(7));
+  protected readonly weekDates = computed(() => {
+    const date = this.date();
+    const today = this.habits.today();
+    const weekStart = this.timer.settings().weekStartsOn ?? 6;
+    const offset = (weekdayOf(date) - weekStart + 7) % 7;
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const candidate = this.offsetDate(index - offset);
+      if (!candidate) return null;
+      const rows =
+        this.habits.status() === 'ready' && candidate <= today
+          ? this.habits.scheduledOn(candidate)
+          : null;
+      const state =
+        candidate > today
+          ? 'futureDate'
+          : !rows
+            ? 'unknownDate'
+            : !rows.length
+              ? 'rest'
+              : rows.every((row) => row.done)
+                ? 'allDone'
+                : 'incomplete';
+      const display = new Date(candidate);
+      return {
+        date: candidate,
+        state,
+        weekday: this.shortWeekday().format(display),
+        number: this.number(display.getUTCDate()),
+        label: this.stripLabel().format(display) + ' · ' + this.text()[state],
+      };
+    });
+    let nextDone = -1;
+    const links = days.map(() => false);
+    // Join complete dates across rest only, within this visible week.
+    for (let index = days.length - 1; index >= 0; index--) {
+      const state = days[index]?.state;
+      if (state === 'allDone') {
+        if (nextDone >= 0) links.fill(true, index, nextDone);
+        nextDone = index;
+      } else if (state !== 'rest') nextDone = -1;
+    }
+    return days.map((day, index) => day && { ...day, link: links[index] });
+  });
+
+  private offsetDate(days: number): LocalDate | null {
+    try {
+      return addCalendarDays(this.date(), days);
+    } catch {
+      return null;
+    }
+  }
+
+  protected selectDate(value: string | null): void {
+    if (value === null || isLocalDate(value))
+      this.selected.set(value === this.habits.today() ? null : value);
+  }
+
+  protected pickDate(input: HTMLInputElement): void {
+    if (isLocalDate(input.value)) this.selectDate(input.value);
+    else input.value = this.date();
+  }
+
+  protected dateKey(event: KeyboardEvent, strip: HTMLElement): void {
+    const controls = Array.from(strip.querySelectorAll('button'));
+    const index = controls.findIndex((button) => button === event.target);
+    const direction = this.locale.language() === 'ar' ? -1 : 1;
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? controls.length - 1
+          : event.key === 'ArrowRight'
+            ? index + direction
+            : event.key === 'ArrowLeft'
+              ? index - direction
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    controls[next]?.focus();
+  }
 
   protected tabKey(
     event: KeyboardEvent,
@@ -119,21 +283,7 @@ export class HabitsPageComponent {
   protected readonly period = signal('30');
   protected readonly limit = signal(10);
   protected readonly increaseLimit = (limit: number): number => limit + 10;
-  protected readonly deleting = signal<Habit | null>(null);
-  protected readonly deletingBusy = signal(false);
-  protected readonly deleteError = signal(false);
-  protected readonly feedback = signal<
-    | 'saved'
-    | 'archivedStatus'
-    | 'restoredStatus'
-    | 'removedStatus'
-    | 'actionError'
-    | null
-  >(null);
-  protected readonly dialog =
-    viewChild.required<DialogComponent>('confirmation');
-  private readonly cancelDelete =
-    viewChild.required<ElementRef<HTMLButtonElement>>('cancelDelete');
+  protected readonly feedback = signal<'saved' | null>(null);
   private readonly title = inject(Title);
   private readonly injector = inject(Injector);
   private readonly numbers = computed(
@@ -173,7 +323,10 @@ export class HabitsPageComponent {
   ]);
 
   constructor() {
-    effect(() => this.title.setTitle(this.locale.text().habits + ' · Doop'));
+    effect(() => {
+      if (!this.detailsOpen())
+        this.title.setTitle(this.locale.text().habits + ' · Doop');
+    });
   }
 
   protected dateLabel(date: LocalDate): string {
@@ -230,41 +383,5 @@ export class HabitsPageComponent {
           : this.text().noOccurrences,
       };
     });
-  }
-
-  protected async archive(habit: Habit, fallback: HTMLElement): Promise<void> {
-    this.feedback.set(null);
-    const archiving = habit.status === 'active';
-    try {
-      await this.habits.archive(habit, archiving);
-      this.feedback.set(archiving ? 'archivedStatus' : 'restoredStatus');
-    } catch {
-      this.feedback.set('actionError');
-    } finally {
-      afterNextRender(() => fallback.focus(), { injector: this.injector });
-    }
-  }
-
-  protected confirmDelete(habit: Habit, trigger: HTMLElement): void {
-    this.deleting.set(habit);
-    this.deleteError.set(false);
-    this.dialog().open(trigger);
-    this.cancelDelete().nativeElement.focus();
-  }
-
-  protected async remove(): Promise<void> {
-    const habit = this.deleting();
-    if (!habit || this.deletingBusy()) return;
-    this.deletingBusy.set(true);
-    this.deleteError.set(false);
-    try {
-      await this.habits.remove(habit);
-      this.feedback.set('removedStatus');
-      this.dialog().close();
-    } catch {
-      this.deleteError.set(true);
-    } finally {
-      this.deletingBusy.set(false);
-    }
   }
 }

@@ -1,0 +1,30 @@
+.task-button.create-record {
+  flex: none;
+  border-radius: 99rem;
+  padding-inline: 1rem;
+}
+
+@media (max-width: 47.999rem) {
+  .task-button.create-record {
+    position: fixed;
+    z-index: 3;
+    inset-block-end: calc(var(--dock-height) + 0.75rem);
+    inset-inline-end: max(0.875rem, 5vw);
+    inline-size: 3.375rem;
+    block-size: 3.375rem;
+    padding: 0;
+  }
+
+  .create-record .create-record-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .create-record app-icon {
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+  }
+}

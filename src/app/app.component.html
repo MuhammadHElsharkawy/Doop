@@ -5,10 +5,70 @@
   (click)="skipToMain($event)"
   >{{ text().skip }}</a
 >
-<div class="workspace" [class.compact]="compact()">
+<div
+  class="workspace"
+  [class.compact]="compact()"
+  [class.overview-shell]="overviewRoute()"
+>
+  <header class="workspace-header">
+    <span class="wordmark" lang="en" dir="ltr">
+      <app-icon name="brand" />Doop
+    </span>
+    <button
+      #accountButton
+      type="button"
+      class="icon-button account-trigger"
+      [attr.aria-label]="text().account"
+      popovertarget="workspace-account"
+    >
+      <app-icon name="account" />
+    </button>
+    <div
+      #accountPanel
+      id="workspace-account"
+      class="shell-popover account-panel"
+      popover
+    >
+      <div class="account-heading">
+        <div>
+          <p class="font-semibold">{{ text().localWorkspace }}</p>
+          <p class="text-sm text-muted">{{ text().localWorkspaceStorage }}</p>
+        </div>
+        <button
+          type="button"
+          class="icon-button"
+          [attr.aria-label]="text().closeAccount"
+          (click)="accountPanel.hidePopover(); accountButton.focus()"
+        >
+          <app-icon [name]="overviewRoute() ? 'account-close' : 'close'" />
+        </button>
+      </div>
+      <button
+        type="button"
+        class="shell-popover-action"
+        aria-haspopup="dialog"
+        (click)="
+          accountPanel.hidePopover();
+          settingsRequested.set(true);
+          settingsDialog.open(accountButton, main)
+        "
+      >
+        @if (overviewRoute()) {
+          {{ text().settings }}
+          <app-icon class="account-chevron" name="account-chevron" />
+        } @else {
+          <app-icon name="settings" />
+          {{ text().settings }}
+        }
+      </button>
+    </div>
+  </header>
+
   <div class="sidebar">
     <div class="sidebar-header">
-      <span class="wordmark" lang="en" dir="ltr">Doop</span>
+      <span class="wordmark" lang="en" dir="ltr"
+        ><app-icon name="brand" />Doop</span
+      >
       <button
         type="button"
         class="icon-button sidebar-toggle"
@@ -24,31 +84,32 @@
     <nav id="primary-navigation" [attr.aria-label]="text().navigation">
       @for (destination of destinations; track destination) {
         <a
+          #activeLink="routerLinkActive"
           [routerLink]="['/', destination]"
           routerLinkActive="is-current"
           ariaCurrentWhenActive="page"
           [attr.title]="compact() ? text()[destination] : null"
         >
-          <app-icon [name]="destination" />
+          <app-icon [name]="destination" [active]="activeLink.isActive" />
           <span>{{ text()[destination] }}</span>
         </a>
       }
     </nav>
-  </div>
-
-  <header class="workspace-header">
-    <span class="wordmark mobile-wordmark" lang="en" dir="ltr">Doop</span>
     <button
       #settingsButton
       type="button"
-      class="settings-button"
+      class="sidebar-settings"
+      [attr.aria-label]="text().settings"
+      [attr.title]="compact() ? text().settings : null"
       aria-haspopup="dialog"
-      (click)="settingsDialog.open(settingsButton)"
+      (click)="
+        settingsRequested.set(true); settingsDialog.open(settingsButton, main)
+      "
     >
       <app-icon name="settings" />
-      {{ text().settings }}
+      <span>{{ text().settings }}</span>
     </button>
-  </header>
+  </div>
 
   <main #main id="main-content" tabindex="-1">
     @if (failedRoute(); as route) {
@@ -94,9 +155,16 @@
 
 <app-dialog
   #settingsDialog
+  class="workspace-settings"
   [stickyHeader]="true"
   [heading]="text().settings"
   [closeLabel]="text().close"
 >
-  <app-settings />
+  @defer (when settingsRequested()) {
+    <app-settings />
+  } @loading {
+    <p role="status">{{ text().settingsLoading }}</p>
+  } @error {
+    <p role="alert">{{ text().navigationError }}</p>
+  }
 </app-dialog>

@@ -1,0 +1,86 @@
+@if (habit(); as entry) {
+  <div class="mb-3 flex flex-wrap gap-2">
+    <button
+      #archiveButton
+      class="task-button"
+      type="button"
+      [disabled]="habits.busy()"
+      (click)="archive(entry, fallback(), archiveButton)"
+    >
+      {{ entry.status === 'active' ? text().archive : text().restore }}
+    </button>
+    <button
+      #deleteButton
+      class="task-button"
+      type="button"
+      [disabled]="habits.busy()"
+      (click)="confirmDelete(entry, deleteButton, fallback())"
+    >
+      {{ text().remove }}
+    </button>
+    <button
+      #clearButton
+      class="task-button"
+      type="button"
+      [disabled]="habits.busy() || entry.startDate > habits.today()"
+      (click)="confirmClear(entry, clearButton, fallback())"
+    >
+      {{ text().clearHistory }}
+    </button>
+  </div>
+}
+
+@if (feedback(); as key) {
+  <p
+    class="task-feedback"
+    [class.task-error]="key === 'actionError'"
+    [attr.role]="key === 'actionError' ? 'alert' : 'status'"
+  >
+    {{ text()[key] }}
+  </p>
+}
+@if (tombstone()) {
+  <button
+    class="task-button mb-2"
+    type="button"
+    [attr.aria-disabled]="habits.busy()"
+    (click)="undo()"
+  >
+    {{ text().undoDeletion }}
+  </button>
+}
+
+<app-dialog
+  #confirmation
+  [heading]="clearing() ? text().clearHistory : text().deleteTitle"
+  [closeLabel]="locale.text().close"
+  [busy]="deletingBusy()"
+  (closed)="deleting.set(null)"
+>
+  <p class="task-name" dir="auto">{{ deleting()?.name }}</p>
+  <p class="mt-2">
+    {{ clearing() ? text().clearHistoryWarning : text().deleteMessage }}
+  </p>
+  @if (deleteError()) {
+    <p class="task-error mt-3" role="alert">{{ text().actionError }}</p>
+  }
+  <div class="flex flex-wrap justify-end gap-2 mt-5">
+    <button
+      #cancel
+      class="task-button"
+      type="button"
+      [disabled]="deletingBusy()"
+      (click)="confirmation.close()"
+    >
+      {{ text().cancel }}
+    </button>
+    <button
+      class="task-button task-danger"
+      type="button"
+      [disabled]="deletingBusy()"
+      (click)="remove()"
+    >
+      {{ clearing() ? text().clearHistory : text().remove }}
+    </button>
+  </div>
+</app-dialog>

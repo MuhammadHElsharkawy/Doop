@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openSettings, settingsTrigger } from './shell-actions';
 
 test('reloads the intended destination after a lazy page fails to load', async ({
   page,
@@ -8,7 +9,7 @@ test('reloads the intended destination after a lazy page fails to load', async (
   await expect(
     page.getByRole('heading', { name: 'Overview', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettings(page);
   await page.getByRole('radio', { name: 'العربية' }).check();
   await page.keyboard.press('Escape');
 
@@ -75,22 +76,25 @@ test('shows localized privacy and restore guidance with keyboard focus return', 
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/tasks');
-  const settings = page.getByRole('button', { name: 'Settings' });
-  await settings.press('Enter');
+  await openSettings(page, true);
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await expect(
     dialog.getByText(/does not send workspace data to a server/),
   ).toBeVisible();
   await expect(
-    dialog.getByText(/Browser restore accepts JSON files up to 64 MiB/),
+    dialog.getByRole('button', { name: 'Import backup' }),
   ).toBeVisible();
+  await expect(dialog.getByText(/IndexedDB v6.*Backup v3/)).toBeVisible();
   await dialog.getByRole('radio', { name: 'العربية' }).check();
   const arabic = page.getByRole('dialog', { name: 'الإعدادات' });
   await expect(arabic.getByText(/لا يرسل بياناتها إلى خادم/)).toBeVisible();
-  await expect(arabic.getByText(/٦٤ ميبيبايت/)).toBeVisible();
+  await expect(
+    arabic.getByRole('button', { name: 'استيراد نسخة احتياطية' }),
+  ).toBeVisible();
+  await expect(arabic.getByText(/IndexedDB v6.*Backup v3/)).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'الإعدادات' })).toBeFocused();
+  await expect(settingsTrigger(page)).toBeFocused();
 });
 
 test('production routes directly load and fit desktop, tablet and narrow RTL viewports', async ({
@@ -108,7 +112,7 @@ test('production routes directly load and fit desktop, tablet and narrow RTL vie
   });
   await page.goto('/');
   await expect(page).toHaveURL(/\/overview$/);
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettings(page);
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('radio', { name: 'Dark', exact: true }).check();
   await settings.getByRole('radio', { name: 'العربية' }).check();
@@ -146,7 +150,7 @@ test('production routes directly load and fit desktop, tablet and narrow RTL vie
   expect(unexpectedRequests).toEqual([]);
 });
 
-test('keeps text, focus and control borders distinguishable in every theme', async ({
+test('keeps text, focus and control borders distinguishable in both appearances', async ({
   page,
 }) => {
   await page.goto('/tasks');
@@ -155,7 +159,6 @@ test('keeps text, focus and control borders distinguishable in every theme', asy
   ).toBeVisible();
   const measurements = await page.evaluate(() => {
     const root = document.documentElement;
-    const originalTheme = root.dataset['theme'];
     const originalAppearance = root.dataset['appearance'];
     const probe = document.createElement('span');
     const canvas = document.createElement('canvas');
@@ -189,33 +192,27 @@ test('keeps text, focus and control borders distinguishable in every theme', asy
       ['danger', 'surface', 4.5],
       ['accent', 'accent-wash', 4.5],
       ['accent', 'canvas', 3],
+      ['focus-ring', 'raised', 3],
+      ['focus-ring', 'shell', 3],
+      ['on-primary', 'primary', 4.5],
+      ['on-primary', 'primary-hover', 4.5],
+      ['on-primary', 'primary-pressed', 4.5],
       ['control-border', 'surface', 3],
       ['control-border', 'canvas', 3],
     ];
     for (const appearance of ['light', 'dark']) {
       root.setAttribute('data-appearance', appearance);
-      for (const theme of [
-        'emerald',
-        'slate',
-        'indigo',
-        'teal',
-        'rose',
-        'amber',
-      ]) {
-        root.setAttribute('data-theme', theme);
-        for (const [foreground, background, minimum] of pairs) {
-          const a = luminance(foreground);
-          const b = luminance(background);
-          const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-          results.push({
-            label: `${theme} ${appearance} ${foreground}/${background}`,
-            minimum,
-            ratio,
-          });
-        }
+      for (const [foreground, background, minimum] of pairs) {
+        const a = luminance(foreground);
+        const b = luminance(background);
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        results.push({
+          label: `${appearance} ${foreground}/${background}`,
+          minimum,
+          ratio,
+        });
       }
     }
-    root.setAttribute('data-theme', originalTheme ?? 'emerald');
     root.setAttribute('data-appearance', originalAppearance ?? 'system');
     probe.remove();
     return results;

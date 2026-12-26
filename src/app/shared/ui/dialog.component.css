@@ -9,8 +9,20 @@ dialog {
   padding: 1.5rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--raised);
   color: var(--text);
+  box-shadow: var(--shadow-overlay);
+}
+
+:host(.workspace-settings) dialog {
+  --dialog-block-padding: 1.5rem;
+  inline-size: min(100% - 2rem, 38.75rem);
+  max-block-size: min(37.375rem, calc(100dvh - 2rem));
+  padding-inline: 2rem;
+}
+
+:host(.workspace-settings) .dialog-header {
+  border-block-end: 1px solid var(--border);
 }
 
 .sticky-header {
@@ -24,7 +36,7 @@ dialog {
   margin-block-start: calc(-1 * var(--dialog-block-padding));
   margin-block-end: 0.625rem;
   padding-block: var(--dialog-block-padding) 0.625rem;
-  background: var(--surface);
+  background: var(--raised);
 }
 
 dialog::backdrop {
@@ -40,8 +52,16 @@ dialog::backdrop {
 }
 
 h2 {
-  font-size: 1.5rem;
-  font-weight: 700;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font: var(--display-weight) var(--overlay-title-size) / var(--display-leading)
+    var(--font-display);
+}
+
+@media (min-width: 48rem) {
+  :host(.workspace-settings) dialog::backdrop {
+    background: light-dark(rgb(16 28 24 / 60%), rgb(0 0 0 / 58%));
+  }
 }
 
 @media (max-width: 47.999rem) {
@@ -57,8 +77,98 @@ h2 {
       max(1.25rem, env(safe-area-inset-left));
   }
 
+  :host(.workspace-settings) dialog {
+    --dialog-block-padding: 1.25rem;
+    inline-size: 100%;
+    max-block-size: min(
+      37.375rem,
+      calc(100dvh - max(1rem, env(safe-area-inset-top)))
+    );
+    padding-left: max(1.25rem, env(safe-area-inset-left));
+    padding-right: max(1.25rem, env(safe-area-inset-right));
+  }
+
+  :host(.workspace-settings) .dialog-header::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline: calc(50% - 1.125rem);
+    border-block-start: 3px solid var(--border);
+    border-radius: 2px;
+  }
+
   .full-height-sheet {
     block-size: calc(100dvh - env(safe-area-inset-top));
     max-block-size: none;
+    scroll-padding-block-end: 5rem;
+    border-radius: 0;
+    padding-block-start: max(1.875rem, env(safe-area-inset-top));
   }
+
+  .full-height-sheet[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .full-height-sheet .dialog-header {
+    flex: none;
+    padding-block-end: 0.75rem;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .full-height-sheet h2 {
+    min-block-size: 3.0625rem;
+    font-size: 2.8125rem;
+  }
+
+  .full-height-sheet h2:lang(ar) {
+    font-size: 2rem;
+  }
+}
+
+:host(.habit-creation) dialog[open] {
+  display: flex;
+  flex-direction: column;
+  inline-size: min(100% - 2rem, 40rem);
+  padding: 0;
+  overflow: clip;
+  border-radius: 0.6875rem;
+}
+
+:host(.habit-creation) .dialog-header {
+  flex: none;
+  margin: 0 1.875rem;
+  padding-block: 1.5rem 1.25rem;
+  border-block-end: 1px solid var(--border);
+}
+
+:host(.habit-creation) h2 {
+  font-size: 2.75rem;
+  line-height: 1.08;
+}
+
+@media (max-width: 47.999rem) {
+  :host(.habit-creation) dialog[open] {
+    inline-size: 100%;
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    border: 0;
+    border-radius: 0;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  :host(.habit-creation) .dialog-header {
+    margin-inline: 1.25rem;
+    padding-block: max(2rem, env(safe-area-inset-top)) 0.75rem;
+  }
+
+  :host(.habit-creation) h2 {
+    font-size: 2.8125rem;
+  }
+}
+
+:host(.habit-creation) h2:lang(ar) {
+  font-size: 2rem;
+  line-height: var(--display-leading);
 }

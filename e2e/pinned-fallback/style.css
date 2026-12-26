@@ -1,0 +1,132 @@
+html {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  --base: #f5f5f0;
+  --surface: #fff;
+  --text: #1c2924;
+  --muted: #455850;
+  --border: #bbc9c2;
+  --accent: #146449;
+  --error: #8c2631;
+  background: var(--base);
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-appearance='light']) {
+    --base: #141d19;
+    --surface: #1d2b24;
+    --text: #edf7f0;
+    --muted: #c0d1c7;
+    --border: #546d60;
+    --accent: #83ddba;
+    --error: #ffb3ba;
+  }
+}
+html[data-appearance='dark'] {
+  color-scheme: dark;
+  --base: #141d19;
+  --surface: #1d2b24;
+  --text: #edf7f0;
+  --muted: #c0d1c7;
+  --border: #546d60;
+  --accent: #83ddba;
+  --error: #ffb3ba;
+}
+html[data-appearance='light'] {
+  color-scheme: light;
+}
+body {
+  margin: 0;
+}
+main {
+  box-sizing: border-box;
+  max-inline-size: 46rem;
+  padding: clamp(1rem, 5vw, 3rem);
+  margin-inline: auto;
+}
+header,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+}
+.brand {
+  font-weight: 700;
+  color: var(--accent);
+}
+h1 {
+  font-size: clamp(2rem, 7vw, 3.25rem);
+  margin-block: 1.5rem 0.5rem;
+  line-height: 1.1;
+}
+h2 {
+  margin-block-start: 0;
+}
+p {
+  line-height: 1.55;
+}
+section {
+  margin-block: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  padding: clamp(0.9rem, 4vw, 1.6rem);
+  background: var(--surface);
+}
+a,
+button {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.actions a,
+button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  background: transparent;
+}
+button:disabled {
+  color: var(--muted);
+  opacity: 0.75;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+dl {
+  display: grid;
+  gap: 0.6rem;
+  margin-block: 1rem;
+}
+dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 0.5rem;
+}
+dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+#notice:not(:empty) {
+  color: var(--error);
+}
+#notice:empty {
+  margin: 0;
+}
+footer,
+#preserve {
+  color: var(--muted);
+}

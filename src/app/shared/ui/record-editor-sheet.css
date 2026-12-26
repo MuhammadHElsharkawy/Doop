@@ -1,0 +1,21 @@
+@media (max-width: 47.999rem) {
+  :host-context(.full-height-sheet),
+  :host-context(.full-height-sheet) .task-form {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  :host-context(.full-height-sheet) .editor-actions {
+    position: sticky;
+    inset-block-end: 0;
+    margin-block-start: auto;
+    padding-block: 0.875rem 0.25rem;
+    border-block-start: 1px solid var(--border);
+    background: var(--raised);
+  }
+
+  .editor-actions .task-primary {
+    flex: 2 1 9rem;
+  }
+}

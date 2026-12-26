@@ -24,6 +24,7 @@ export class AmbientPlayerService {
   private readonly track = signal<AmbientSound | null>(null);
   readonly status = this.state.asReadonly();
   readonly sound = this.track.asReadonly();
+  readonly supported = typeof AudioContext === 'function';
 
   constructor() {
     const timer = inject(FocusTimerService);

@@ -1,10 +1,27 @@
-<h1 class="page-title">{{ locale.text().focus }}</h1>
-<section
-  class="task-list mt-8 max-w-lg px-5 py-7 text-center"
-  aria-labelledby="focus-mode"
->
-  <h2 id="focus-mode" class="text-lg font-semibold">{{ heading() }}</h2>
-  @let phase = timer.phase();
+@let phase = timer.phase();
+<header class="focus-header">
+  <h1 class="page-title">{{ locale.text().focus }}</h1>
+  @if (
+    phase !== 'loading' &&
+    phase !== 'invalid' &&
+    phase !== 'invalid-record' &&
+    phase !== 'unavailable' &&
+    !timer.uncertain()
+  ) {
+    <button
+      #settings
+      type="button"
+      class="icon-button"
+      [attr.aria-label]="text().settings"
+      [attr.aria-disabled]="blocked()"
+      (click)="open('settings', settings)"
+    >
+      <app-icon name="focus-settings" />
+    </button>
+  }
+</header>
+<section class="focus-frame mt-4" aria-labelledby="focus-mode">
+  <h2 id="focus-mode" class="sr-only">{{ heading() }}</h2>
   @if (
     phase === 'invalid' || phase === 'invalid-record' || phase === 'unavailable'
   ) {
@@ -15,90 +32,135 @@
   } @else if (phase === 'loading') {
     <p class="mt-4" role="status">{{ text().loading }}</p>
   } @else {
-    @if (phase === 'idle') {
-      <div
-        role="group"
-        [attr.aria-label]="text().modeLabel"
-        class="mt-4 flex flex-wrap justify-center gap-2"
-      >
+    @if (timer.uncertain()) {
+      <p class="mt-4 font-semibold" role="status">{{ text().uncertain }}</p>
+      <p class="mt-2 text-sm text-muted">{{ text().uncertainHint }}</p>
+      <div class="mt-4 flex flex-wrap justify-center gap-2">
         <button
           type="button"
           class="task-button"
-          [attr.aria-pressed]="mode() === 'timer'"
-          (click)="mode.set('timer')"
+          (click)="timer.reviewTiming()"
+          #primary
         >
-          {{ text().mode }}
+          {{ text().reviewTiming }}
         </button>
-        <button
-          type="button"
-          class="task-button"
-          [attr.aria-pressed]="mode() === 'stopwatch'"
-          (click)="mode.set('stopwatch')"
-        >
-          {{ text().stopwatch }}
-        </button>
-      </div>
-    }
-    <p
-      class="my-4 text-5xl font-semibold tabular-nums sm:text-6xl"
-      role="timer"
-      dir="ltr"
-    >
-      {{ display() }}
-    </p>
-    <p class="mb-4 text-muted" role="status">
-      {{
-        timer.onBreak()
-          ? phase === 'paused'
-            ? text().breakPaused
-            : text().breakRunning
-          : text()[phase]
-      }}
-    </p>
-    @if (phase === 'idle' && mode() === 'timer') {
-      <div
-        role="group"
-        [attr.aria-label]="text().duration"
-        class="mb-4 flex flex-wrap justify-center gap-2"
-      >
-        @for (minutes of presets; track minutes) {
+        @if (timer.canSaveVerified()) {
           <button
             type="button"
-            class="task-button"
-            [attr.aria-pressed]="
-              timer.settings().focusDurationMinutes === minutes
-            "
+            class="task-button min-h-11"
             [attr.aria-disabled]="blocked()"
-            (click)="preset(minutes)"
+            (click)="saveVerified($event)"
           >
-            {{ minuteLabel(minutes) }}
+            {{ text().saveVerified }}
           </button>
         }
         <button
-          #custom
           type="button"
           class="task-button"
-          (click)="open('duration', custom)"
           [attr.aria-disabled]="blocked()"
+          (click)="endUncertain()"
         >
-          {{ text().custom }}
+          {{ timer.onBreak() ? text().skip : text().discardUncertain }}
         </button>
       </div>
-    }
-    @if (phase === 'idle') {
+    } @else {
+      @if (phase === 'idle') {
+        <div
+          role="group"
+          [attr.aria-label]="text().modeLabel"
+          class="focus-modes flex flex-wrap justify-center gap-1"
+        >
+          <button
+            type="button"
+            class="task-button"
+            [attr.aria-pressed]="mode() === 'timer'"
+            (click)="mode.set('timer')"
+          >
+            {{ text().mode }}
+          </button>
+          <button
+            type="button"
+            class="task-button"
+            [attr.aria-pressed]="mode() === 'stopwatch'"
+            (click)="mode.set('stopwatch')"
+          >
+            {{ text().stopwatch }}
+          </button>
+        </div>
+      }
+      <div class="timer-face" [style.--elapsed]="timerProgress() * 100 + '%'">
+        <div>
+          <p class="timer-state" role="status">
+            {{
+              timer.onBreak()
+                ? phase === 'paused'
+                  ? text().breakPaused
+                  : text().breakRunning
+                : text()[phase]
+            }}
+          </p>
+          <p
+            class="timer-display font-semibold tabular-nums"
+            role="timer"
+            dir="ltr"
+          >
+            {{ display() }}
+          </p>
+        </div>
+      </div>
+      <p class="mb-4 text-sm text-muted">{{ cycleLabel() }}</p>
+      @if (outcomeLabel(); as outcome) {
+        <p class="mb-3 text-sm" role="status">{{ outcome }}</p>
+      }
+      @if (phase === 'idle' && mode() === 'timer') {
+        <div
+          role="group"
+          [attr.aria-label]="text().duration"
+          class="mb-4 flex flex-wrap justify-center gap-2"
+        >
+          @for (minutes of presets; track minutes) {
+            <button
+              type="button"
+              class="task-button"
+              [attr.aria-pressed]="
+                timer.settings().focusDurationMinutes === minutes
+              "
+              [attr.aria-disabled]="blocked()"
+              (click)="preset(minutes)"
+            >
+              {{ minuteLabel(minutes) }}
+            </button>
+          }
+          <button
+            #custom
+            type="button"
+            class="task-button"
+            (click)="open('duration', custom)"
+            [attr.aria-disabled]="blocked()"
+          >
+            {{ text().custom }}
+          </button>
+        </div>
+      }
       <div class="task-field mx-auto mb-4 max-w-xs text-start">
-        <label for="focus-task">{{ text().task }}</label>
+        <label for="focus-task">{{
+          timer.pendingBreak() || timer.onBreak()
+            ? text().queuedTask
+            : timer.active()
+              ? text().activeTask
+              : text().task
+        }}</label>
         <select
           #taskSelect
           id="focus-task"
           [disabled]="blocked() || tasks.status() !== 'ready'"
-          (change)="selectedTask.set(taskSelect.value)"
+          (change)="selectTask(taskSelect)"
         >
-          <option value="" [selected]="!selectedTask()">
+          <option value="" [selected]="!taskSelection()">
             {{ text().noTask }}
           </option>
           @for (task of tasks.available(); track task.id) {
-            <option [value]="task.id" [selected]="selectedTask() === task.id">
+            <option [value]="task.id" [selected]="taskSelection() === task.id">
               {{ task.title }}
             </option>
           }
@@ -114,73 +176,64 @@
           </button>
         }
       </div>
-    } @else if (timer.active()?.taskTitleSnapshot; as title) {
-      <p class="mb-4 break-words text-sm text-muted">
-        <bdi>{{ title }}</bdi>
-      </p>
-    }
-    <div class="flex flex-wrap justify-center gap-2">
-      <button
-        #primary
-        type="button"
-        class="task-button task-primary"
-        [attr.aria-disabled]="blocked()"
-        (click)="
-          timer.activate(
-            mode(),
-            tasks.status() === 'ready' ? selectedTask() : ''
-          )
-        "
-      >
-        {{ action() }}
-      </button>
-      @if (timer.pendingBreak() || timer.onBreak()) {
+      <div class="flex flex-wrap justify-center gap-2">
         <button
+          #primary
           type="button"
-          class="task-button"
+          class="task-button task-primary"
           [attr.aria-disabled]="blocked()"
-          (click)="timer.act('skip-break')"
+          (click)="
+            timer.activate(
+              mode(),
+              tasks.status() === 'ready' ? selectedTask() : ''
+            )
+          "
         >
-          {{ text().skip }}
+          {{ action() }}
         </button>
-      } @else if (timer.active()) {
-        @if (timer.active()?.type === 'timer' && phase === 'running') {
+        @if (timer.pendingBreak() || timer.onBreak()) {
           <button
             type="button"
             class="task-button"
             [attr.aria-disabled]="blocked()"
-            (click)="timer.act('extend')"
+            (click)="timer.act('skip-break')"
           >
-            {{ text().extend }}
+            {{ text().skip }}
+          </button>
+        } @else if (timer.active()) {
+          @if (timer.active()?.type === 'timer') {
+            <button
+              type="button"
+              class="task-button"
+              [attr.aria-disabled]="blocked() || !canExtend()"
+              (click)="canExtend() && timer.act('extend')"
+            >
+              {{ text().extend }}
+            </button>
+            @if (!canExtend()) {
+              <p class="w-full text-sm text-muted">
+                {{ text().extensionLimit }}
+              </p>
+            }
+          }
+          <button
+            #stop
+            type="button"
+            class="task-button"
+            [attr.aria-disabled]="blocked()"
+            (click)="openStop(stop)"
+          >
+            {{ text().stop }}
           </button>
         }
-        <button
-          #stop
-          type="button"
-          class="task-button"
-          [attr.aria-disabled]="blocked()"
-          (click)="openStop(stop)"
-        >
-          {{ text().stop }}
-        </button>
-      } @else {
-        <button
-          #settings
-          type="button"
-          class="task-button"
-          [attr.aria-disabled]="blocked()"
-          (click)="open('settings', settings)"
-        >
-          {{ text().settings }}
-        </button>
-      }
-    </div>
+      </div>
+    }
     @if (timer.workspaceChanged()) {
       <p class="mt-4 text-muted" role="status">{{ text().workspaceChanged }}</p>
     } @else if (timer.changedElsewhere()) {
       <p class="mt-4 text-muted" role="status">{{ text().conflict }}</p>
     }
-    @if (phase === 'idle' && timer.taskUnavailable()) {
+    @if (timer.taskUnavailable()) {
       <p class="mt-4 task-error" role="alert">{{ text().taskUnavailable }}</p>
     }
     @if (presetError()) {
@@ -199,7 +252,7 @@
         {{ text().retry }}
       </button>
     }
-    @if (!timer.onBreak()) {
+    @if (!timer.onBreak() && !timer.uncertain()) {
       <p class="mt-4 text-sm text-muted">{{ text().background }}</p>
     }
   }
@@ -368,6 +421,75 @@
             </option>
           </select>
         </div>
+        <fieldset class="grid gap-2">
+          <legend class="font-semibold">{{ text().cuesTitle }}</legend>
+          @for (kind of ['focus', 'break']; track kind) {
+            @let focus = kind === 'focus';
+            @let prefs = timer.cues();
+            <label class="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                [name]="kind + 'Notification'"
+                [checked]="focus ? prefs.focusEnabled : prefs.breakEnabled"
+              />
+              {{ focus ? text().focusNotification : text().breakNotification }}
+            </label>
+            <div class="task-field">
+              <label [attr.for]="kind + '-cue-sound'">{{
+                focus ? text().focusSound : text().breakSound
+              }}</label>
+              <select [id]="kind + '-cue-sound'" [name]="kind + 'Sound'">
+                @let sound = focus ? prefs.focusSound : prefs.breakSound;
+                <option value="" [selected]="!sound">
+                  {{ text().silent }}
+                </option>
+                <option value="bell" [selected]="sound === 'bell'">
+                  {{ text().bell }}
+                </option>
+                <option value="chime" [selected]="sound === 'chime'">
+                  {{ text().chime }}
+                </option>
+                <option value="soft-tone" [selected]="sound === 'soft-tone'">
+                  {{ text().softTone }}
+                </option>
+              </select>
+            </div>
+          }
+          <div class="task-field">
+            <label for="cue-volume">{{ text().cueVolume }}</label>
+            <input
+              id="cue-volume"
+              name="cueVolume"
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              [value]="timer.cues().volume"
+              [attr.aria-invalid]="formError() === 'volume'"
+              [attr.aria-describedby]="
+                formError() === 'volume' ? 'focus-form-error' : null
+              "
+            />
+          </div>
+          @let permission = cues.notificationStatus();
+          @if (permission === 'default') {
+            <button
+              class="task-button min-h-11 justify-self-start"
+              type="button"
+              (click)="cues.requestPermission()"
+            >
+              {{ text().allowNotifications }}
+            </button>
+          }
+          <p class="text-sm text-muted" role="status">
+            {{ text().notificationPermission[permission] }}
+          </p>
+          @if (!cues.audioAvailable || cues.audioFailed()) {
+            <p class="text-sm text-muted" role="status">
+              {{ text().cueAudioUnavailable }}
+            </p>
+          }
+        </fieldset>
       }
       @if (formError(); as error) {
         <p id="focus-form-error" class="task-error" role="alert">
@@ -380,7 +502,9 @@
                   ? text().shortRange
                   : error === 'long'
                     ? text().longRange
-                    : text().frequencyRange
+                    : error === 'volume'
+                      ? text().volumeRange
+                      : text().frequencyRange
           }}
         </p>
       }

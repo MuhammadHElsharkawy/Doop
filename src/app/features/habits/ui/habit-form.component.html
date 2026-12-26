@@ -3,127 +3,303 @@
   novalidate
   class="task-form"
   [attr.aria-busy]="saving()"
-  (submit)="submit($event, form, start)"
+  (submit)="submit($event, form)"
 >
-  <fieldset class="grid gap-4" [disabled]="saving()">
-    <div class="task-field">
-      <label for="habit-name">{{ text().name }}</label>
-      <input
-        #nameInput
-        id="habit-name"
-        name="name"
-        dir="auto"
-        required
-        [value]="habit()?.name ?? ''"
-        [attr.aria-invalid]="invalid() === 'name'"
-        [attr.aria-describedby]="
-          invalid() === 'name' ? 'habit-name-error' : null
-        "
-      />
-      @if (invalid() === 'name') {
-        <p id="habit-name-error" class="task-error">{{ text().nameError }}</p>
-      }
-    </div>
-    <div class="task-field">
-      <label for="habit-description"
-        >{{ text().details }}
-        <span class="text-muted">({{ text().optional }})</span></label
-      >
-      <textarea
-        id="habit-description"
-        name="description"
-        dir="auto"
-        rows="3"
-        class="resize-none"
-        [value]="habit()?.description ?? ''"
-      ></textarea>
-    </div>
-    <div class="task-field">
-      <label for="habit-start">{{ text().start }}</label>
-      <input
-        #start
-        id="habit-start"
-        name="startDate"
-        type="date"
-        required
-        [attr.lang]="locale.language()"
-        [value]="initialStart()"
-        [readOnly]="locked()"
-        [attr.aria-invalid]="invalid() === 'startDate'"
-        [attr.aria-describedby]="
-          locked()
-            ? 'habit-locked-start'
-            : invalid() === 'startDate'
-              ? 'habit-start-error'
-              : null
-        "
-      />
-      @if (locked()) {
-        <p id="habit-locked-start" class="text-muted">
-          {{ text().lockedStart }}
-        </p>
-      }
-      @if (invalid() === 'startDate') {
-        <p id="habit-start-error" class="task-error">{{ text().dateError }}</p>
-      }
-    </div>
-    <fieldset>
-      <legend class="habit-legend">{{ text().schedule }}</legend>
-      <div class="flex flex-wrap gap-2">
-        <label class="habit-choice"
-          ><input
-            type="radio"
-            name="mode"
-            [checked]="daily()"
-            (change)="daily.set(true)"
-          />{{ text().daily }}</label
-        >
-        <label class="habit-choice"
-          ><input
-            type="radio"
-            name="mode"
-            [checked]="!daily()"
-            (change)="daily.set(false)"
-          />{{ text().selected }}</label
-        >
-      </div>
-    </fieldset>
-    @if (!daily()) {
-      <fieldset
-        [attr.aria-describedby]="
-          invalid() === 'weekdays' ? 'habit-days-error' : null
-        "
-      >
-        <legend class="habit-legend">{{ text().days }}</legend>
-        <div class="flex flex-wrap gap-2">
-          @for (day of ordered(); track day) {
-            <label class="habit-choice">
-              <input
-                #checkbox
-                type="checkbox"
-                name="weekdays"
-                [attr.aria-label]="dayNames()[day]"
-                [attr.aria-invalid]="invalid() === 'weekdays'"
-                [checked]="selectedDays().includes(day)"
-                (change)="toggleDay(day, checkbox.checked)"
-              />
-              <span aria-hidden="true">{{ dayLabels()[day] }}</span>
-            </label>
+  @let creating = !history();
+  <div [class]="creating ? 'creation-scroll' : 'contents'">
+    <fieldset
+      [class]="creating ? 'habit-body' : 'grid gap-4'"
+      [disabled]="saving()"
+    >
+      <div class="task-field">
+        <label for="habit-name">{{ text().name }}</label>
+        <div [class]="creating ? 'name-row' : 'contents'">
+          @if (creating) {
+            <button
+              #iconButton
+              class="task-button icon-trigger"
+              type="button"
+              [attr.aria-label]="
+                text().iconPicker + ' · ' + text()[selectedIcon()]
+              "
+              [title]="text().iconPicker"
+              aria-haspopup="dialog"
+              (click)="iconPicker.open(iconButton)"
+            >
+              <app-icon [name]="selectedIcon()" />
+            </button>
+          }
+          <input
+            #nameInput
+            (input)="draftName.set(nameInput.value)"
+            id="habit-name"
+            name="name"
+            dir="auto"
+            required
+            [value]="habit()?.name ?? ''"
+            [attr.aria-invalid]="invalid() === 'name'"
+            [attr.aria-describedby]="
+              invalid() === 'name' ? 'habit-name-error' : null
+            "
+          />
+          @if (invalid() === 'name') {
+            <p id="habit-name-error" class="task-error">
+              {{ text().nameError }}
+            </p>
           }
         </div>
-        @if (invalid() === 'weekdays') {
-          <p id="habit-days-error" class="task-error">{{ text().daysError }}</p>
-        }
+      </div>
+      @if (!creating) {
+        <ng-container *ngTemplateOutlet="detailsFields" />
+      }
+      <fieldset>
+        <legend class="habit-legend">
+          {{ creating ? text().trackingType : text().habitType }}
+        </legend>
+        <div [class]="creating ? 'options' : 'flex flex-wrap gap-2'">
+          <label class="habit-choice"
+            ><input
+              type="radio"
+              name="kind"
+              [checked]="kind() === 'binary'"
+              (change)="kind.set('binary'); invalid.set(null)"
+            /><span>{{ creating ? text().yesNo : text().binary }}</span></label
+          >
+          <label class="habit-choice"
+            ><input
+              type="radio"
+              name="kind"
+              [checked]="kind() === 'measurable'"
+              (change)="kind.set('measurable'); invalid.set(null)"
+            /><span>{{ text().measurable }}</span></label
+          >
+        </div>
       </fieldset>
-    }
-    @if (locked()) {
-      <p class="text-sm text-muted">{{ text().futureSchedule }}</p>
-    }
-  </fieldset>
+      @if (kind() === 'measurable') {
+        <div [class]="creating ? 'measurement' : 'grid gap-4'">
+          <div class="task-field">
+            <label for="habit-target">{{
+              creating ? text().targetLabel : text().target
+            }}</label>
+            <input
+              id="habit-target"
+              name="target"
+              #target
+              (input)="targetInput.set(target.value)"
+              inputmode="decimal"
+              [value]="
+                creating
+                  ? targetInput()
+                  : rule()?.target
+                    ? rule()!.target!.value / 1000
+                    : ''
+              "
+              [attr.aria-invalid]="invalid() === 'target'"
+            />
+          </div>
+          <div class="task-field">
+            <label for="habit-unit">{{ text().unit }}</label>
+            <input
+              id="habit-unit"
+              name="unit"
+              #unit
+              (input)="unitInput.set(unit.value)"
+              dir="auto"
+              [value]="
+                creating ? unitInput() : (rule()?.target?.unit?.label ?? '')
+              "
+              [attr.aria-invalid]="invalid() === 'unit'"
+            />
+          </div>
+        </div>
+      }
+      @if (creating) {
+        <fieldset>
+          <legend class="habit-legend">{{ text().schedule }}</legend>
+          <div class="options">
+            <label class="habit-choice"
+              ><input
+                type="radio"
+                name="mode"
+                [checked]="mode() === 'daily'"
+                (change)="mode.set('daily'); invalid.set(null)"
+              /><span>{{ text().scheduleDaily }}</span></label
+            >
+            <label class="habit-choice"
+              ><input
+                type="radio"
+                name="mode"
+                [checked]="mode() !== 'daily'"
+                (change)="setCustom(custom())"
+              /><span>{{ text().custom }}</span></label
+            >
+          </div>
+        </fieldset>
+        @if (mode() !== 'daily') {
+          <fieldset class="custom-options">
+            <legend class="sr-only">{{ text().repeat }}</legend>
+            <div class="options">
+              <label class="habit-choice"
+                ><input
+                  type="radio"
+                  name="custom"
+                  [checked]="mode() === 'weekdays'"
+                  (change)="setCustom('weekdays')"
+                /><span>{{ text().selected }}</span></label
+              >
+              <label class="habit-choice"
+                ><input
+                  type="radio"
+                  name="custom"
+                  [checked]="mode() === 'flexible-weekly'"
+                  (change)="setCustom('flexible-weekly')"
+                /><span>{{ text().flexibleDays }}</span></label
+              >
+            </div>
+          </fieldset>
+        }
+      } @else {
+        <fieldset>
+          <legend class="habit-legend">{{ text().icon }}</legend>
+          <div class="flex flex-wrap gap-2">
+            @for (icon of icons(); track icon) {
+              <label class="habit-choice"
+                ><input
+                  type="radio"
+                  name="icon"
+                  [value]="icon"
+                  [checked]="(history()?.icon ?? 'circle') === icon"
+                />
+                <app-icon [name]="icon" />{{
+                  icon === 'circle' && history()?.unavailableIconKey
+                    ? text().missingIcon
+                    : text()[icon]
+                }}</label
+              >
+            }
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend class="habit-legend">{{ text().schedule }}</legend>
+          <div class="flex flex-wrap gap-2">
+            <label class="habit-choice"
+              ><input
+                type="radio"
+                name="mode"
+                [checked]="mode() === 'daily'"
+                (change)="mode.set('daily')"
+              />{{ text().daily }}</label
+            >
+            <label class="habit-choice"
+              ><input
+                type="radio"
+                name="mode"
+                [checked]="mode() === 'weekdays'"
+                (change)="mode.set('weekdays')"
+              />{{ text().selected }}</label
+            >
+          </div>
+          <label class="habit-choice"
+            ><input
+              type="radio"
+              name="mode"
+              [checked]="mode() === 'flexible-weekly'"
+              (change)="mode.set('flexible-weekly')"
+            />{{ text().flexible }}</label
+          >
+        </fieldset>
+      }
+      @if (mode() === 'flexible-weekly') {
+        @let schedule = rule()?.schedule;
+        <div class="task-field">
+          <label for="habit-weekly">{{
+            creating ? text().daysPerWeek : text().weeklyDays
+          }}</label>
+          <input
+            id="habit-weekly"
+            name="weeklyDays"
+            #weekly
+            (input)="weeklyInput.set(weekly.value)"
+            inputmode="numeric"
+            [value]="
+              creating
+                ? weeklyInput()
+                : schedule?.kind === 'flexible-weekly'
+                  ? schedule.days
+                  : 3
+            "
+            [attr.aria-invalid]="invalid() === 'weeklyDays'"
+          />
+        </div>
+      }
+      @if (
+        invalid() === 'target' ||
+        invalid() === 'unit' ||
+        invalid() === 'weeklyDays'
+      ) {
+        <p role="alert" class="task-error">
+          {{ text().invalidTracking }}
+        </p>
+      }
+      @if (mode() === 'weekdays') {
+        <fieldset
+          [attr.aria-describedby]="
+            invalid() === 'weekdays' ? 'habit-days-error' : null
+          "
+        >
+          <legend class="habit-legend">{{ text().days }}</legend>
+          <div [class]="creating ? 'options weekdays' : 'flex flex-wrap gap-2'">
+            @for (day of ordered(); track day) {
+              <label class="habit-choice">
+                <input
+                  #checkbox
+                  type="checkbox"
+                  name="weekdays"
+                  [attr.aria-label]="dayNames()[day]"
+                  [attr.aria-invalid]="invalid() === 'weekdays'"
+                  [checked]="selectedDays().includes(day)"
+                  (change)="toggleDay(day, checkbox.checked)"
+                />
+                <span aria-hidden="true">{{ dayLabels()[day] }}</span>
+              </label>
+            }
+          </div>
+          @if (invalid() === 'weekdays') {
+            <p id="habit-days-error" class="task-error">
+              {{ text().daysError }}
+            </p>
+          }
+        </fieldset>
+      }
+      @if (creating) {
+        <div class="goal" role="status" aria-atomic="true">
+          <p>{{ text().goalSummary }}</p>
+          <p>{{ goal() }}</p>
+        </div>
+        <details class="more">
+          <summary>{{ text().extraDetails }}</summary>
+          <ng-container *ngTemplateOutlet="detailsFields" />
+        </details>
+      }
+      @if (locked()) {
+        <p class="text-sm text-muted">{{ text().futureSchedule }}</p>
+      }
+    </fieldset>
+  </div>
   @if (failed()) {
-    <p class="task-error mt-4" role="alert">{{ text().saveError }}</p>
+    <p
+      [class]="creating ? 'task-error save-error' : 'task-error mt-4'"
+      role="alert"
+    >
+      {{ text().saveError }}
+    </p>
   }
-  <div class="flex flex-wrap justify-end gap-2 mt-5">
+  @if (unitConfirmation()) {
+    <p id="habit-unit-reset" class="mt-4 text-sm" role="alert">
+      {{ text().mixedUnits }}
+    </p>
+  }
+  <div class="editor-actions flex flex-wrap justify-end gap-2 mt-5">
     <button
       class="task-button"
       type="button"
@@ -133,11 +309,72 @@
       {{ text().cancel }}
     </button>
     <button
+      #confirmUnit
       class="task-button task-primary"
       type="submit"
       [disabled]="saving()"
+      [attr.aria-describedby]="unitConfirmation() ? 'habit-unit-reset' : null"
     >
-      {{ text().save }}
+      {{
+        creating
+          ? saving()
+            ? text().creatingHabit
+            : text().createHabit
+          : unitConfirmation()
+            ? text().confirmUnitReset
+            : text().save
+      }}
     </button>
   </div>
 </form>
+<ng-template #detailsFields>
+  <div class="task-field">
+    <label for="habit-description"
+      >{{ text().details }}
+      <span class="text-muted">({{ text().optional }})</span></label
+    >
+    <textarea
+      id="habit-description"
+      name="description"
+      dir="auto"
+      rows="3"
+      class="resize-none"
+      [value]="habit()?.description ?? ''"
+    ></textarea>
+  </div>
+  <div class="task-field">
+    <label for="habit-start">{{ text().start }}</label>
+    <input
+      #start
+      (input)="startDate.set(start.value)"
+      id="habit-start"
+      name="startDate"
+      type="date"
+      required
+      [attr.lang]="locale.language()"
+      [value]="initialStart()"
+      [readOnly]="locked()"
+      [attr.aria-invalid]="invalid() === 'startDate'"
+      [attr.aria-describedby]="
+        locked()
+          ? 'habit-locked-start'
+          : invalid() === 'startDate'
+            ? 'habit-start-error'
+            : null
+      "
+    />
+    @if (locked()) {
+      <p id="habit-locked-start" class="text-muted">
+        {{ text().lockedStart }}
+      </p>
+    }
+    @if (invalid() === 'startDate') {
+      <p id="habit-start-error" class="task-error">{{ text().dateError }}</p>
+    }
+  </div>
+</ng-template>
+<app-habit-icon-picker
+  #iconPicker
+  [selected]="selectedIcon()"
+  (picked)="selectedIcon.set($event)"
+/>

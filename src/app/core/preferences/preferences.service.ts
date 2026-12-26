@@ -1,27 +1,20 @@
 import { DOCUMENT, Injectable, effect, inject, signal } from '@angular/core';
 
-export const appearances = ['light', 'dark', 'system'] as const;
-export const themes = [
-  'emerald',
-  'slate',
-  'indigo',
-  'teal',
-  'rose',
-  'amber',
-] as const;
-export const languages = ['en', 'ar'] as const;
+import {
+  appearances,
+  defaultPreferences,
+  languages,
+  themes,
+  type Preferences,
+} from './preferences.contract';
+export {
+  appearances,
+  defaultPreferences,
+  languages,
+  themes,
+  type Preferences,
+} from './preferences.contract';
 
-export interface Preferences {
-  appearance: (typeof appearances)[number];
-  theme: (typeof themes)[number];
-  language: (typeof languages)[number];
-}
-
-export const defaultPreferences: Preferences = {
-  appearance: 'system',
-  theme: 'emerald',
-  language: 'en',
-};
 const storageKey = 'doop.preferences';
 export const taskViewKey = 'doop.tasks.view';
 
@@ -71,12 +64,11 @@ export class PreferencesService {
 
   constructor() {
     effect(() => {
-      const { language, appearance, theme } = this.current();
+      const { language, appearance } = this.current();
       const root = this.document.documentElement;
       root.lang = language;
       root.dir = language === 'ar' ? 'rtl' : 'ltr';
       root.dataset['appearance'] = appearance;
-      root.dataset['theme'] = theme;
     });
   }
 
@@ -100,7 +92,10 @@ export class PreferencesService {
     }
   }
 
-  set<K extends keyof Preferences>(key: K, value: Preferences[K]): void {
+  set<K extends 'appearance' | 'language'>(
+    key: K,
+    value: Preferences[K],
+  ): void {
     const request = ++this.edit;
     this.pending = true;
     this.state.update((current) => ({ ...current, [key]: value }));

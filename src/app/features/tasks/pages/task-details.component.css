@@ -1,0 +1,130 @@
+:host {
+  display: block;
+}
+
+.details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-end: 1rem;
+}
+
+.details-header h1 {
+  font: var(--display-weight) var(--overlay-title-size) / var(--display-leading)
+    var(--font-display);
+}
+
+.detail-title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+  margin-block: 1.25rem 0.75rem;
+}
+
+.detail-title {
+  overflow-wrap: anywhere;
+  font-size: 1.35rem;
+  font-weight: 650;
+  align-self: center;
+}
+
+.title-editor {
+  margin-block-end: 0.75rem;
+}
+
+.property-list {
+  border-block-start: 1px solid var(--border);
+}
+.property-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 3rem;
+  padding-block: 0.625rem;
+  border-block-end: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.property-list dt {
+  color: var(--muted);
+}
+.property-list dd {
+  text-align: end;
+}
+
+.property-list > .due-date-row {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+.date-property time {
+  white-space: nowrap;
+}
+
+.date-property {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.date-property button {
+  flex: none;
+}
+
+.property-list .date-editor {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  text-align: start;
+}
+
+.date-editor .task-field {
+  flex: 1 1 10rem;
+}
+
+.estimate-form {
+  inline-size: 100%;
+}
+
+.estimate-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.date-feedback:not(:empty),
+.date-recovery {
+  margin-block-start: 0.75rem;
+}
+
+.date-feedback {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.date-recovery {
+  overflow-wrap: anywhere;
+}
+
+.date-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+.focus-action,
+.retry {
+  margin-block-start: 1rem;
+}
+
+@media (width < 48rem) {
+  .details-header {
+    align-items: start;
+    flex-direction: column;
+  }
+}

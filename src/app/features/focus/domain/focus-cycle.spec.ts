@@ -25,6 +25,7 @@ import {
 const start = Date.parse('2026-11-23T23:56:00Z');
 const defaultSettings = {
   ...defaultFocusSettings,
+  breakTransition: 'automatic' as const,
   focusDurationMinutes: 5,
   shortBreakDurationMinutes: 2,
   longBreakDurationMinutes: 3,
@@ -140,7 +141,7 @@ describe('M6 Focus transitions', () => {
       wall: start + 304_500,
       monotonic: 0,
     });
-    expect(remainingMs(delayed.active, reopened.elapsedMs)).toBe(115500);
+    expect(remainingMs(delayed.active, reopened.elapsedMs)).toBe(118500);
     const finished = step(active, 'recover', 420_000, 420_000);
     expect(finished).toMatchObject({
       active: null,
@@ -204,7 +205,13 @@ describe('M6 Focus transitions', () => {
       status: 'running',
       accumulatedActiveMs: 42_500,
     });
-    expect(step(paused, 'extend', 0, 90_000)).toBeUndefined();
+    expect(step(paused, 'extend', 0, 90_000)).toMatchObject({
+      active: {
+        status: 'paused',
+        plannedDurationMs: 600_000,
+        accumulatedActiveMs: 42_500,
+      },
+    });
     expect(step(paused, 'save', 0, 90_000)).toMatchObject({
       active: null,
       completion: {
@@ -308,7 +315,7 @@ describe('M6 Focus transitions', () => {
     });
   });
 
-  it.each([0, 999, 1000, 21_111])(
+  it.each([0, 999, 59_999, 60_000, 61_111])(
     'enforces stopwatch save minimum at %s ms and does not advance the cycle',
     (spent) => {
       const active = started('start-stopwatch');
@@ -323,7 +330,7 @@ describe('M6 Focus transitions', () => {
         plannedDurationMs: null,
       });
       const saved = step(paused, 'save', 0, spent + 100);
-      if (spent < 1000) expect(saved).toBeUndefined();
+      if (spent < 60_000) expect(saved).toBeUndefined();
       else
         expect(saved).toEqual({
           active: null,
@@ -337,4 +344,81 @@ describe('M6 Focus transitions', () => {
       expect(step(paused, 'discard', 0, spent)).toEqual({ active: null });
     },
   );
+  it('extends paused Focus without changing elapsed time and rejects an extension beyond eight hours', () => {
+    const settings = { ...defaultSettings, focusDurationMinutes: 475 };
+    const running = step(undefined, 'start', 0, 0, { settings })?.active;
+    if (!running) throw new Error('Expected Focus');
+    const paused = step(running, 'pause', 1_000, 1_000, { settings })?.active;
+    if (!paused) throw new Error('Expected paused Focus');
+    const extended = step(paused, 'extend', 0, 10_000, { settings })?.active;
+    expect(extended).toMatchObject({
+      status: 'paused',
+      resumedAt: null,
+      accumulatedActiveMs: 1000,
+      plannedDurationMs: 480 * 60_000,
+    });
+    expect(extended?.timing?.pausedAt).toBe(paused.timing?.pausedAt);
+    if (!extended) throw new Error('Expected one extension');
+    expect(step(extended, 'extend', 0, 11_000, { settings })).toBeUndefined();
+  });
+
+  it('reassigns without changing the session and gives a natural completion the final task', () => {
+    const active = started();
+    const task = { taskId: 'task-b', taskTitleSnapshot: 'Final task' };
+    const assigned = step(active, 'assign-task', 10_000, 10_000, {
+      settings: defaultSettings,
+      task,
+    })?.active;
+    if (!assigned) throw new Error('Expected reassignment');
+    expect(assigned).toMatchObject({
+      sessionId: active.sessionId,
+      startedAt: active.startedAt,
+      resumedAt: active.resumedAt,
+      timing: { elapsedAtAnchorMs: 10_000 },
+      ...task,
+    });
+    expect(
+      step(assigned, 'recover', 300_000, 300_000)?.completion,
+    ).toMatchObject({
+      id: active.sessionId,
+      status: 'completed',
+      actualDurationSeconds: 300,
+      ...task,
+    });
+    const paused = step(assigned, 'pause', 42_000, 42_000)?.active;
+    if (!paused) throw new Error('Expected paused Focus');
+    expect(step(paused, 'assign-task', 0, 99_000)?.active).toMatchObject({
+      sessionId: paused.sessionId,
+      status: 'paused',
+      accumulatedActiveMs: 42_000,
+      taskId: null,
+      taskTitleSnapshot: null,
+      timing: { pausedAt: paused.timing?.pausedAt, elapsedAtAnchorMs: 0 },
+    });
+  });
+
+  it('applies the current interval to a pending break without changing the count until a long skip', () => {
+    const cycle = {
+      id: 'cycle',
+      completedFocusSessions: 2,
+      pendingBreak: 'short',
+    } as const;
+    const settings = { ...defaultSettings, focusSessionsBeforeLongBreak: 2 };
+    expect(
+      step(undefined, 'start-break', 0, 0, { cycle, settings })?.active?.type,
+    ).toBe('long-break');
+    expect(
+      step(undefined, 'skip-break', 0, 0, { cycle, settings })?.cycle
+        ?.completedFocusSessions,
+    ).toBe(0);
+    const later = { ...settings, focusSessionsBeforeLongBreak: 4 };
+    expect(
+      step(undefined, 'start-break', 0, 0, { cycle, settings: later })?.active
+        ?.type,
+    ).toBe('short-break');
+    expect(
+      step(undefined, 'skip-break', 0, 0, { cycle, settings: later })?.cycle
+        ?.completedFocusSessions,
+    ).toBe(2);
+  });
 });

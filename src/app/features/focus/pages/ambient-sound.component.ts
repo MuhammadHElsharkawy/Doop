@@ -44,6 +44,8 @@ export class AmbientSoundComponent {
   protected readonly playError = signal(false);
   protected readonly saving = signal(false);
   protected readonly pending = signal<SoundPreference | null>(null);
+  private pendingGeneration: number | null = null;
+  private volumeGeneration?: number | null;
   private readonly liveVolume = signal<number | null>(null);
   protected readonly sound = computed(() => {
     const draft = this.pending()?.ambientSound;
@@ -71,7 +73,13 @@ export class AmbientSoundComponent {
 
   protected async play(): Promise<void> {
     const sound = this.sound();
-    if (!sound || this.playing() || this.player.status() === 'playing') return;
+    if (
+      !this.player.supported ||
+      !sound ||
+      this.playing() ||
+      this.player.status() === 'playing'
+    )
+      return;
     this.playError.set(false);
     this.playing.set(true);
     try {
@@ -98,16 +106,22 @@ export class AmbientSoundComponent {
     const sound: AmbientSound | null =
       this.sounds.find((choice) => choice === value) ?? null;
     this.stop();
-    void this.save({ ...this.pending(), ambientSound: sound });
+    void this.editPreference(
+      { ambientSound: sound },
+      this.timer.settingsGeneration(),
+    );
   }
 
   protected previewVolume(value: number): void {
+    this.volumeGeneration ??= this.timer.settingsGeneration();
     this.liveVolume.set(value);
     this.player.setVolume(value);
   }
 
   protected async saveVolume(value: number): Promise<void> {
-    await this.save({ ...this.pending(), ambientVolume: value });
+    const generation = this.volumeGeneration ?? this.timer.settingsGeneration();
+    this.volumeGeneration = undefined;
+    await this.editPreference({ ambientVolume: value }, generation);
     this.liveVolume.set(null);
   }
 
@@ -119,7 +133,7 @@ export class AmbientSoundComponent {
     try {
       let draft = this.pending();
       while (draft) {
-        await this.timer.configure(draft);
+        await this.timer.configure(draft, this.pendingGeneration);
         if (this.pending() === draft) this.pending.set(null);
         draft = this.pending();
       }
@@ -128,5 +142,15 @@ export class AmbientSoundComponent {
     } finally {
       this.saving.set(false);
     }
+  }
+
+  private editPreference(
+    patch: SoundPreference,
+    generation: number | null,
+  ): Promise<void> {
+    const previous =
+      this.pendingGeneration === generation ? this.pending() : null;
+    this.pendingGeneration = generation;
+    return this.save({ ...previous, ...patch });
   }
 }

@@ -1,0 +1,93 @@
+.habit-track {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  border-radius: 50%;
+}
+
+.habit-track:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.habit-track:active:not(:disabled) {
+  background: var(--pressed);
+}
+
+.habit-track-circle {
+  display: grid;
+  place-items: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.6px var(--overview-circle);
+}
+
+.habit-track.is-attained .habit-track-circle {
+  color: var(--accent);
+  box-shadow: none;
+}
+
+.habit-track.is-attained app-icon {
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+}
+
+.habit-track.is-complete .habit-track-circle {
+  color: var(--on-primary);
+  background: light-dark(var(--accent), var(--primary));
+  box-shadow: none;
+}
+
+/* Reserve the same copy area in binary and measurable Overview rows. */
+.overview-habit-copy,
+.compact-progress-copy {
+  min-block-size: 2.875rem;
+}
+
+.habit-compact-name {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4375rem;
+  overflow-wrap: anywhere;
+}
+
+.habit-compact-context {
+  margin-block-start: 0.125rem;
+  color: var(--secondary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.habit-compact-context:lang(ar) {
+  line-height: 1.1875rem;
+}
+
+@media (forced-colors: active) {
+  .habit-track-circle {
+    border: 1.6px solid ButtonText;
+  }
+  .habit-track.is-attained .habit-track-circle {
+    border: 0;
+  }
+  .habit-track.is-complete .habit-track-circle {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+}
+
+@media (max-width: 47.999rem) {
+  .habit-compact-name {
+    font-size: 0.9375rem;
+  }
+
+  .habit-compact-context,
+  .habit-compact-context:lang(ar) {
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+  }
+}

@@ -126,7 +126,7 @@ it('rejects orphan, overlapping, and deleted-habit schedule writes and preserves
   expect(snapshot.schedules).toHaveLength(2);
   expect(
     decodeBackup(JSON.stringify({ ...snapshot, habits: [] })),
-  ).toMatchObject({ ok: false, reason: 'invalid-data' });
+  ).toMatchObject({ ok: false, reason: 'invalid-references' });
   expect(
     decodeBackup(
       JSON.stringify({
@@ -134,7 +134,7 @@ it('rejects orphan, overlapping, and deleted-habit schedule writes and preserves
         schedules: [...snapshot.schedules, { ...second, id: 'overlap' }],
       }),
     ),
-  ).toMatchObject({ ok: false, reason: 'invalid-data' });
+  ).toMatchObject({ ok: false, reason: 'invalid-references' });
 });
 
 it('atomically replaces a schedule and rolls back closing the old interval if insertion fails', async () => {

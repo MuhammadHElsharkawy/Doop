@@ -1,0 +1,314 @@
+import { readFile } from 'node:fs/promises';
+import { build } from 'esbuild';
+import { expect, test, type Page } from '@playwright/test';
+import { decodeRecoveryPortable } from '../src/app/core/workspace-v6/codec';
+import { countDistinctCompletedTasks } from '../src/app/core/workspace-v6/task-activity';
+import type {} from './portable-v3/entry';
+import { openSettings, taskRowAction } from './shell-actions';
+
+async function create(page: Page, name: string, details = false) {
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Add task' });
+  await form.getByLabel('Task title').fill(name);
+  if (details) {
+    await form.locator('summary').click();
+    await form.getByLabel('Description').fill('Project notes');
+    await form.getByLabel('Tags').fill('Work\nPlanning');
+    await form.getByLabel('Focus sessions').fill('4');
+    await form.getByRole('radio', { name: 'High' }).check();
+    await form.getByLabel('Due date').fill('2030-03-14');
+  }
+  await form.getByRole('button', { name: 'Add task' }).click();
+  await expect(form).toBeHidden();
+}
+
+test('Task metadata, manual order, and completion history survive a native portable round trip', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/tasks');
+  await create(page, 'Alpha', true);
+  await create(page, 'Beta');
+  await create(page, 'Gamma');
+  const sort = page.getByRole('combobox', { name: 'Sort by' });
+  await sort.selectOption('manual');
+  const links = page.locator('a[data-task-id]');
+  const before = await links.allTextContents();
+  const first = before[0];
+  const second = before[1];
+  const move = page.getByRole('button', { name: 'Move down · ' + first });
+  const more = page.getByRole('button', { name: 'More actions · ' + first });
+  if (await more.isVisible()) await more.click();
+  await move.click();
+  const ordered = [second, first, before[2]];
+  await expect(links).toHaveText(ordered);
+  await page.reload();
+  await expect(links).toHaveText(ordered);
+
+  const peer = await context.newPage();
+  await peer.goto('/tasks');
+  await expect(peer.locator('a[data-task-id]')).toHaveText(ordered);
+  await peer.close();
+  const search = page.getByRole('searchbox', { name: 'Search tasks' });
+  await search.fill('Alpha');
+  await expect(links).toHaveText(['Alpha']);
+  await expect(move).toHaveCount(0);
+  await search.fill('');
+  await expect(links).toHaveText(ordered);
+
+  await page.getByText('More filters', { exact: true }).click();
+  await page.getByLabel('Filter by tag').selectOption('Work');
+  await expect(links).toHaveText(['Alpha']);
+  await page.getByLabel('Filter by priority').selectOption('high');
+  await page.getByLabel('Filter by tag').selectOption('');
+  await page.getByLabel('Filter by due date').selectOption('upcoming');
+  await expect(links).toHaveText(['Alpha']);
+  await page.getByLabel('Filter by due date').selectOption('any');
+  await page.getByLabel('Filter by priority').selectOption('');
+  await expect(links).toHaveText(ordered);
+
+  await page
+    .getByRole('button', { name: 'Mark complete · Alpha', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Reopen · Alpha' }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Reopen · Alpha', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Mark complete · Alpha' }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Mark complete · Alpha', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Reopen · Alpha' }),
+  ).toBeVisible();
+  await (await taskRowAction(page, 'Delete', 'Alpha')).click();
+  await page
+    .getByRole('dialog', { name: 'Delete task' })
+    .getByRole('button', { name: 'Delete task', exact: true })
+    .click();
+  await expect(
+    page.getByRole('link', { name: 'Alpha', exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Reopen · Alpha' }),
+  ).toBeVisible();
+
+  await openSettings(page);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export backup' }).click();
+  const bytes = await readFile(await (await download).path());
+  const model = await decodeRecoveryPortable(new Blob([new Uint8Array(bytes)]));
+  const task = model.base.tasks.find((row) => row.title === 'Alpha')!;
+  expect(task.expectedSessions).toBe(4);
+  expect(
+    model.extensions.taskDetails.find(({ taskId }) => taskId === task.id),
+  ).toMatchObject({ description: 'Project notes', tags: ['Work', 'Planning'] });
+  const events = model.extensions.taskCompletionEvents.sort(
+    (a, b) => a.sequence - b.sequence,
+  );
+  expect(events.map(({ transition }) => transition)).toEqual([
+    'completed',
+    'reopened',
+    'completed',
+  ]);
+  expect(
+    countDistinctCompletedTasks(events, events[0].date, events[2].date),
+  ).toBe(1);
+  expect(
+    model.extensions.taskOrders.find(({ group }) => group === 'pending')?.ids,
+  ).toHaveLength(2);
+
+  const [artifact] = (
+    await build({
+      bundle: true,
+      platform: 'browser',
+      write: false,
+      entryPoints: ['e2e/portable-v3/entry.ts'],
+    })
+  ).outputFiles;
+  await page.close();
+  const isolated = await context.newPage();
+  const fixture = 'http://127.0.0.1:4399/fixture';
+  await isolated.route(fixture, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<meta name="doop-h8a" content="http://127.0.0.1:4399"><input type="file">',
+    }),
+  );
+  await isolated.goto(fixture);
+  await isolated.addScriptTag({ content: artifact.text });
+  await isolated.locator('input').setInputFiles({
+    name: 'd1-backup.json',
+    mimeType: 'application/json',
+    buffer: bytes,
+  });
+  const name =
+    await test.step('Recover the downloaded backup in native IndexedDB', () =>
+      isolated.evaluate(async () => {
+        const file = document.querySelector('input')!.files![0];
+        const name = 'doop-h8a-' + crypto.randomUUID();
+        const target = await window.doopH8a.openFixture(name);
+        try {
+          await target.recover(file, null, undefined, undefined, 'recovery');
+        } finally {
+          target.close();
+        }
+        return name;
+      }));
+  const equivalent =
+    await test.step('Reopen the recovered workspace and compare canonical bytes', () =>
+      isolated.evaluate(async (name) => {
+        const file = document.querySelector('input')!.files![0];
+        const target = await window.doopH8a.openFixture(name);
+        try {
+          return (
+            (await (
+              await target.export(undefined, undefined, 'recovery')
+            ).text()) === (await file.text())
+          );
+        } finally {
+          target.close();
+        }
+      }, name));
+  expect(equivalent).toBe(true);
+});
+
+test('a silent peer order commit rejects a stale move and the refreshed order can be edited', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/tasks');
+  await create(page, 'One');
+  await create(page, 'Two');
+  await create(page, 'Three');
+  await page.getByRole('combobox', { name: 'Sort by' }).selectOption('manual');
+  const rows = page.locator('a[data-task-id]');
+  const [top, middle, bottom] = await rows.allTextContents();
+  const desktop = await page
+    .getByRole('button', { name: 'Move down · ' + top })
+    .isVisible();
+  const moveDown = async (name: string) => {
+    if (!desktop)
+      await page
+        .getByRole('button', { name: 'More actions · ' + name })
+        .click();
+    await page.getByRole('button', { name: 'Move down · ' + name }).click();
+  };
+  await moveDown(top);
+  await expect(rows).toHaveText([middle, top, bottom]);
+
+  const peer = await context.newPage();
+  await peer.goto('/tasks');
+  await peer.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('doop-development-v6');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(['control', 'taskOrders'], 'readwrite');
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+        const head = tx.objectStore('control');
+        const orders = tx.objectStore('taskOrders');
+        const read = head.get('head');
+        read.onsuccess = () => {
+          const marker = read.result;
+          const order = orders.get('pending');
+          order.onsuccess = () => {
+            marker.revision++;
+            marker.data.workspace.sourceRevision++;
+            marker.data.workspace.snapshotId = crypto.randomUUID();
+            head.put(marker, 'head');
+            orders.put(
+              {
+                value: {
+                  group: 'pending',
+                  revision: marker.data.workspace.sourceRevision,
+                  ids: [...order.result.value.ids].reverse(),
+                },
+              },
+              'pending',
+            );
+          };
+        };
+      });
+    } finally {
+      db.close();
+    }
+  });
+  await expect(rows).toHaveText([middle, top, bottom]);
+  await moveDown(middle);
+  await expect(page.getByRole('alert')).toContainText('The task order changed');
+  await expect(rows).toHaveText([bottom, top, middle]);
+  await moveDown(bottom);
+  await expect(rows).toHaveText([top, bottom, middle]);
+});
+
+test('description and tag drafts recover independently after refresh', async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() => {
+    const store = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (
+        this.name === 'taskDetails' &&
+        sessionStorage.getItem('fail-task-details')
+      )
+        throw new DOMException(
+          'Injected Task Details failure',
+          'QuotaExceededError',
+        );
+      return store.call(this, value, key);
+    };
+  });
+  await page.goto('/tasks');
+  await create(page, 'Drafts');
+  const link = page.getByRole('link', { name: 'Drafts', exact: true });
+  const url = (await link.getAttribute('href'))!;
+  await link.click();
+  const detail = page.locator('app-task-details');
+  await page.evaluate(() => sessionStorage.setItem('fail-task-details', 'yes'));
+  await detail.getByRole('button', { name: 'Edit description' }).click();
+  await detail
+    .getByRole('textbox', { name: 'Description' })
+    .fill('Keep these notes');
+  await expect(
+    detail.getByRole('alert').filter({ hasText: 'Changes couldn’t be saved.' }),
+  ).toBeVisible();
+  await detail.getByRole('button', { name: 'Edit tags' }).click();
+  await detail.getByRole('textbox', { name: 'Tags' }).fill('Draft tag');
+  await expect(
+    detail.getByRole('alert').filter({ hasText: 'Changes couldn’t be saved.' }),
+  ).toHaveCount(2);
+  await page.evaluate(() => sessionStorage.removeItem('fail-task-details'));
+  await page.reload();
+  for (const [field, value] of [
+    ['Description', 'Keep these notes'],
+    ['Tags', 'Draft tag'],
+  ]) {
+    const recovery = detail.getByRole('region', {
+      name: 'Recover draft · ' + field,
+    });
+    await expect(recovery).toContainText(value);
+    await recovery.getByRole('button', { name: 'Restore draft' }).click();
+    await expect(detail.getByRole('textbox', { name: field })).toBeFocused();
+    await detail.getByRole('button', { name: 'Apply draft' }).click();
+    await expect(recovery).toHaveCount(0);
+  }
+  const peer = await context.newPage();
+  await peer.goto(url);
+  await expect(
+    peer.getByText('Keep these notes', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    peer.locator('app-task-details').getByText('Draft tag', { exact: true }),
+  ).toBeVisible();
+});

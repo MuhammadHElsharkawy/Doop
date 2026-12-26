@@ -1,6 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { PreferencesService } from '../preferences/preferences.service';
-import { taskMessages } from './task-messages';
 import { habitMessages } from './habit-messages';
 
 const en = {
@@ -12,24 +11,22 @@ const en = {
   tasksDescription: 'Organize the work you want to finish.',
   navigation: 'Main navigation',
   navigationError: 'This page couldn’t load. Reload the page to try again.',
+  settingsLoading: 'Loading settings…',
   reloadPage: 'Reload page',
   skip: 'Skip to main content',
   expand: 'Expand sidebar',
   collapse: 'Collapse sidebar',
   settings: 'Settings',
+  account: 'Account',
+  localWorkspace: 'Local workspace',
+  localWorkspaceStorage: 'Data stored on this device',
+  closeAccount: 'Close Account menu',
   close: 'Close',
   appearance: 'Appearance',
-  theme: 'Color theme',
   language: 'Language',
   light: 'Light',
   dark: 'Dark',
   system: 'System',
-  emerald: 'Emerald',
-  slate: 'Slate',
-  indigo: 'Indigo',
-  teal: 'Teal',
-  rose: 'Rose',
-  amber: 'Amber',
   workspaceLoading: 'Opening local workspace storage…',
   workspaceBlocked:
     'Close other Doop tabs to finish opening workspace storage.',
@@ -61,24 +58,22 @@ const ar: typeof en = {
   tasksDescription: 'نظّم الأعمال التي تريد إنجازها.',
   navigation: 'التنقل الرئيسي',
   navigationError: 'تعذّر تحميل هذه الصفحة. أعد تحميلها للمحاولة مجددًا.',
+  settingsLoading: 'جارٍ تحميل الإعدادات…',
   reloadPage: 'إعادة تحميل الصفحة',
   skip: 'انتقل إلى المحتوى الرئيسي',
   expand: 'توسيع الشريط الجانبي',
   collapse: 'طي الشريط الجانبي',
   settings: 'الإعدادات',
+  account: 'الحساب',
+  localWorkspace: 'مساحة العمل المحلية',
+  localWorkspaceStorage: 'تُخزَّن البيانات على هذا الجهاز',
+  closeAccount: 'إغلاق قائمة الحساب',
   close: 'إغلاق',
   appearance: 'المظهر',
-  theme: 'نظام الألوان',
   language: 'اللغة',
   light: 'فاتح',
   dark: 'داكن',
   system: 'حسب النظام',
-  emerald: 'زمردي',
-  slate: 'رمادي أردوازي',
-  indigo: 'نيلي',
-  teal: 'أخضر مزرق',
-  rose: 'وردي',
-  amber: 'كهرماني',
   workspaceLoading: 'جارٍ فتح مساحة التخزين المحلية…',
   workspaceBlocked: 'أغلق علامات تبويب Doop الأخرى لإكمال فتح مساحة التخزين.',
   workspaceStorageError:
@@ -107,6 +102,5 @@ export class LocalizationService {
   private readonly preferences = inject(PreferencesService);
   readonly text = computed(() => messages[this.preferences.current().language]);
   readonly language = computed(() => this.preferences.current().language);
-  readonly tasks = computed(() => taskMessages[this.language()]);
   readonly habits = computed(() => habitMessages[this.language()]);
 }

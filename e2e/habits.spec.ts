@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { overviewActions } from './shell-actions';
 
 test.use({ timezoneId: 'Africa/Cairo' });
 
@@ -7,13 +8,15 @@ test('refreshes scheduled habits in an open Overview at local midnight', async (
 }) => {
   await page.clock.install({ time: new Date('2026-03-07T21:59:00Z') });
   await page.goto('/overview');
-  await page.getByRole('button', { name: 'Add habit' }).click();
-  const form = page.getByRole('dialog', { name: 'Add habit' });
+  await overviewActions(page).click();
+  await page.getByRole('button', { name: 'New Habit' }).click();
+  const form = page.getByRole('dialog', { name: 'Create habit' });
   await expect(form.getByLabel('Start date')).toHaveValue('2026-03-07');
   await form.getByLabel('Habit name').fill('Sunday reading');
+  await form.getByRole('radio', { name: 'Custom' }).check();
   await form.getByRole('radio', { name: 'Selected weekdays' }).check();
   await form.getByRole('checkbox', { name: 'Sunday' }).check();
-  await form.getByRole('button', { name: 'Save habit' }).click();
+  await form.getByRole('button', { name: 'Create Habit' }).click();
   await expect(form).toBeHidden();
   const today = page.getByRole('region', { name: 'Today’s Habits' });
   await expect(today.getByText('Sunday reading')).toHaveCount(0);
@@ -33,25 +36,27 @@ test('shares creation and completion across routes and keeps snapshots after edi
   await page.goto('/overview');
   const today = page.getByRole('region', { name: 'Today’s Habits' });
   await expect(
-    today.getByText('No habits are scheduled today.', { exact: false }),
+    today.getByText('No habits scheduled today.', { exact: true }),
   ).toBeVisible();
-  const add = page.getByRole('button', { name: 'Add habit' });
+  const add = overviewActions(page);
   await add.press('Enter');
-  const form = page.getByRole('dialog', { name: 'Add habit' });
+  await page.getByRole('button', { name: 'New Habit' }).press('Enter');
+  const form = page.getByRole('dialog', { name: 'Create habit' });
   const name = form.getByLabel('Habit name');
   await expect(name).toBeFocused();
   await expect(form.getByLabel('Start date')).toHaveValue('2026-03-08');
   await name.fill('  ');
-  await form.getByRole('button', { name: 'Save habit' }).click();
+  await form.getByRole('button', { name: 'Create Habit' }).click();
   await expect(name).toHaveAttribute('aria-invalid', 'true');
   await name.fill('Read a chapter');
+  await form.getByRole('radio', { name: 'Custom' }).check();
   await form.getByRole('radio', { name: 'Selected weekdays' }).check();
-  await form.getByRole('button', { name: 'Save habit' }).click();
+  await form.getByRole('button', { name: 'Create Habit' }).click();
   const sunday = form.getByRole('checkbox', { name: 'Sunday' });
   await expect(sunday).toHaveAttribute('aria-invalid', 'true');
   await expect(sunday).toBeFocused();
   await sunday.press('Space');
-  await form.getByRole('button', { name: 'Save habit' }).click();
+  await form.getByRole('button', { name: 'Create Habit' }).click();
   await expect(form).toBeHidden();
   await expect(add).toBeFocused();
   await expect(page).toHaveURL(/overview$/);
@@ -66,13 +71,16 @@ test('shares creation and completion across routes and keeps snapshots after edi
     name: 'Undo completion · Read a chapter',
   });
   await expect(undo).toBeFocused();
-  await expect(today.getByText('1 of 1 completed')).toBeVisible();
+  await expect(today.getByText('Completed', { exact: true })).toBeVisible();
   await undo.press('Enter');
   await expect(complete).toBeFocused();
   await expect(summary.getByText('0 of 1', { exact: true })).toBeVisible();
   await complete.click();
   await expect(undo).toBeVisible();
-  await today.getByRole('link', { name: 'View habits' }).click();
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Habits', exact: true })
+    .click();
   const library = page.getByRole('tab', { name: 'All habits' });
   const daily = page.getByRole('tab', { name: 'Today', exact: true });
   await expect(daily).toHaveAttribute('aria-selected', 'true');
@@ -166,11 +174,12 @@ test('shows an incomplete habit immediately when an edit adds today and hides it
   await page.clock.setFixedTime(new Date('2026-03-08T10:00:00Z'));
   await page.goto('/habits');
   await page.getByRole('button', { name: 'Add habit' }).click();
-  const form = page.getByRole('dialog', { name: 'Add habit' });
+  const form = page.getByRole('dialog', { name: 'Create habit' });
   await form.getByLabel('Habit name').fill('Take a walk');
+  await form.getByRole('radio', { name: 'Custom' }).check();
   await form.getByRole('radio', { name: 'Selected weekdays' }).check();
   await form.getByRole('checkbox', { name: 'Monday' }).check();
-  await form.getByRole('button', { name: 'Save habit' }).click();
+  await form.getByRole('button', { name: 'Create Habit' }).click();
   await expect(form).toBeHidden();
   const today = page.getByRole('region', { name: 'Today’s Habits' });
   await expect(today.getByText('Take a walk')).toHaveCount(0);
@@ -193,7 +202,10 @@ test('shows an incomplete habit immediately when an edit adds today and hides it
   await expect(
     today.getByRole('button', { name: 'Complete · Take a walk' }),
   ).toBeVisible();
-  await today.getByRole('link', { name: 'View habits' }).click();
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Habits', exact: true })
+    .click();
   await page.getByRole('tab', { name: 'All habits' }).click();
   await page.getByRole('button', { name: 'Actions · Take a walk' }).click();
   await editButton.click();
@@ -222,7 +234,7 @@ test('keeps the form after a quota failure while inserting the first schedule', 
     const add = IDBObjectStore.prototype.add;
     let failed = false;
     IDBObjectStore.prototype.add = function (record, key) {
-      if (this.name === 'schedules' && !failed) {
+      if (this.name === 'habitRules' && !failed) {
         failed = true;
         throw new DOMException('Storage full', 'QuotaExceededError');
       }
@@ -231,15 +243,16 @@ test('keeps the form after a quota failure while inserting the first schedule', 
   });
   await page.goto('/habits');
   await page.getByRole('button', { name: 'Add habit' }).click();
-  const form = page.getByRole('dialog', { name: 'Add habit' });
+  const form = page.getByRole('dialog', { name: 'Create habit' });
   await form.getByLabel('Habit name').fill('Write a journal');
+  await form.locator('summary').click();
   await form.getByLabel('Description').fill('Keep the draft');
-  await form.getByRole('button', { name: 'Save habit' }).click();
+  await form.getByRole('button', { name: 'Create Habit' }).click();
   await expect(form.getByRole('alert')).toContainText(
     'Your entries are still here',
   );
   await expect(form.getByLabel('Description')).toHaveValue('Keep the draft');
-  await form.getByRole('button', { name: 'Save habit' }).click();
+  await form.getByRole('button', { name: 'Create Habit' }).click();
   await expect(form).toBeHidden();
   await expect(
     page.getByRole('button', { name: 'Complete · Write a journal' }),
@@ -251,7 +264,7 @@ test('uses the Arabic RTL weekday controls and keeps every scheduled habit reach
   page,
   isMobile,
 }) => {
-  if (!isMobile) await page.setViewportSize({ width: 800, height: 900 });
+  if (!isMobile) await page.setViewportSize({ width: 1240, height: 560 });
   await page.addInitScript(() => {
     localStorage.setItem(
       'doop.preferences',
@@ -261,14 +274,16 @@ test('uses the Arabic RTL weekday controls and keeps every scheduled habit reach
   await page.clock.setFixedTime(new Date('2026-03-08T10:00:00Z'));
   await page.goto('/overview');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await expect(page.getByRole('region', { name: 'ملخّص اليوم' })).toBeVisible();
-  await expect(
-    page.getByRole('region', { name: 'هدف التركيز' }).getByRole('progressbar'),
-  ).toBeVisible();
-  await expect(page.getByRole('link', { name: 'ابدأ التركيز' })).toBeVisible();
-  const form = page.getByRole('dialog', { name: 'إضافة عادة' });
+  const summary = page.getByRole('region', { name: 'ملخّص اليوم' });
+  await expect(summary.getByText('وقت التركيز', { exact: true })).toBeVisible();
+  await expect(summary).toContainText('للهدف اليومي');
+  await overviewActions(page).click();
+  await expect(page.getByRole('link', { name: 'فتح التركيز' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  const form = page.getByRole('dialog', { name: 'إنشاء عادة' });
   for (let index = 1; index <= 7; index++) {
-    await page.getByRole('button', { name: 'إضافة عادة' }).click();
+    await overviewActions(page).click();
+    await page.getByRole('button', { name: 'عادة جديدة' }).click();
     if (index === 1) {
       await expect(form.getByLabel('اسم العادة')).toBeFocused();
       if (isMobile) {
@@ -277,6 +292,7 @@ test('uses the Arabic RTL weekday controls and keeps every scheduled habit reach
           page.viewportSize()?.height,
         );
       }
+      await form.getByRole('radio', { name: 'مخصص' }).check();
       await form.getByRole('radio', { name: 'أيام محددة' }).check();
       await expect(form.getByRole('checkbox').first()).toHaveAccessibleName(
         'السبت',
@@ -284,15 +300,20 @@ test('uses the Arabic RTL weekday controls and keeps every scheduled habit reach
       await form.getByRole('checkbox', { name: 'الأحد' }).check();
     }
     await form.getByLabel('اسم العادة').fill('عادة ' + index);
-    await form.getByRole('button', { name: 'حفظ العادة' }).click();
+    await form.getByRole('button', { name: 'إنشاء عادة' }).click();
     await expect(form).toBeHidden();
   }
   const today = page.getByRole('region', { name: 'عادات اليوم' });
   const list = today.getByRole('list');
   await expect(list.getByRole('listitem')).toHaveCount(7);
-  expect(
-    await list.evaluate((node) => node.scrollHeight > node.clientHeight),
-  ).toBe(true);
+  const scrollsInsidePanel = await list.evaluate((node) => {
+    const panel = node.closest('.overview-habits-scroll')!;
+    return (
+      getComputedStyle(panel).overflowY === 'auto' &&
+      panel.scrollHeight > panel.clientHeight
+    );
+  });
+  expect(scrollsInsidePanel).toBe(!isMobile);
   await list.getByRole('button', { name: 'إكمال · عادة 7' }).click();
   await expect(
     list.getByRole('button', { name: 'التراجع عن الإكمال · عادة 7' }),

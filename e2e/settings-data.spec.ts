@@ -1,414 +1,503 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { defaultFocusSettings } from '../src/app/features/focus/domain/focus-settings';
+import {
+  decodeRecoveryPortable,
+  encodeRecoveryPortable,
+} from '../src/app/core/workspace-v6/codec';
+import { mixedWorkspace, metrics } from './portable-v3/fixture';
+import { openSettings, overviewActions } from './shell-actions';
 
-const button = (page: Page, name: string) =>
-  page.getByRole('button', { name, exact: true });
 async function settings(page: Page) {
-  await button(page, 'Settings').click();
+  await openSettings(page);
   return page.getByRole('dialog', { name: 'Settings', exact: true });
 }
+
 async function task(page: Page, title: string) {
-  await button(page, 'Add task').click();
+  await overviewActions(page).click();
+  await page.getByRole('button', { name: 'New Task', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Add task' });
   await editor.getByLabel('Task title').fill(title);
-  await editor.getByRole('button', { name: 'Save task' }).click();
+  await editor.getByRole('button', { name: 'Add task' }).click();
   await expect(editor).toBeHidden();
 }
-const file = (page: Page, contents: string | Buffer) =>
-  page.getByLabel('JSON backup file').setInputFiles({
-    name: 'doop-backup-test.json',
+
+function importFile(page: Page, buffer: Buffer | string) {
+  return page.getByLabel('JSON backup file').setInputFiles({
+    name: 'backup.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(contents),
+    buffer: Buffer.from(buffer),
   });
+}
 
-test('saves the shared timer and sound settings on change and preserves a paused session', async ({
-  page,
-}) => {
-  await page.goto('/focus');
-  await button(page, 'Start').click();
-  await button(page, 'Pause').click();
-  const remaining = await page.getByRole('timer').innerText();
-  const panel = await settings(page);
-  await expect(
-    panel.getByRole('heading', { name: 'Keyboard shortcuts' }),
-  ).toBeVisible();
-  const duration = panel.getByLabel('Default focus minutes');
-  await duration.fill('26');
-  await duration.press('Tab');
-  await expect(duration).toHaveAttribute('aria-invalid', 'true');
-  await duration.fill('45');
-  await duration.press('Tab');
-  await expect(panel.getByText('Settings saved.')).toBeVisible();
-  await panel.getByLabel('Break transition').selectOption('manual');
-  await expect(panel.getByText('Settings saved.')).toBeVisible();
-  await panel.getByLabel('Preferred sound').selectOption('forest');
-  await expect(panel.getByText('Settings saved.')).toBeVisible();
-  const volume = panel.getByLabel('Volume', { exact: true });
-  await volume.fill('35');
-  await volume.press('Tab');
-  await expect(panel.getByText('Settings saved.')).toBeVisible();
-  const goal = panel.getByLabel('Daily focus goal');
-  await goal.fill('4');
-  await goal.press('Tab');
-  await expect(panel.getByText('Settings saved.')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('timer')).toHaveText(remaining);
-  await page.reload();
-  await expect(page.getByRole('timer')).toHaveText(remaining);
-  await expect(page.getByText('0 of 4 sessions')).toBeVisible();
-  await settings(page);
-  await expect(duration).toHaveValue('45');
-  await expect(panel.getByLabel('Preferred sound')).toHaveValue('forest');
-  await expect(panel.getByLabel('Break transition')).toHaveValue('manual');
-  await expect(volume).toHaveValue('35');
-});
+async function exportFile(
+  page: Page,
+  scope: Page | ReturnType<Page['getByRole']> = page,
+) {
+  const response = page.waitForEvent('download');
+  await scope
+    .getByRole('button', { name: 'Export backup', exact: true })
+    .click();
+  return readFile(await (await response).path());
+}
 
-test('downloads a versioned backup, round-trips it, and invalidates a peer timer', async ({
+async function allowSimulatedExternalFile(page: Page, corrupt = false) {
+  await page.addInitScript((corrupt) => {
+    let closed: Blob | undefined;
+    let pending: Blob | undefined;
+    Object.assign(window, {
+      showSaveFilePicker: async () => ({
+        async createWritable() {
+          return {
+            async write(file: Blob) {
+              pending = file;
+            },
+            async close() {
+              closed = pending;
+            },
+            async abort() {
+              pending = undefined;
+            },
+          };
+        },
+        async getFile() {
+          if (!closed) throw new Error('Safety file is not closed');
+          return new File(
+            [corrupt ? new Blob(['modified']) : closed],
+            'external.json',
+          );
+        },
+      }),
+    });
+  }, corrupt);
+}
+
+async function confirmReset(
+  page: Page,
+  name: 'Clear Productivity Data' | 'Factory Reset',
+) {
+  await page.getByRole('button', { name, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name, exact: true });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  const confirm = dialog.getByRole('button', { name: 'Confirm', exact: true });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Type DELETE to confirm').fill('DELETE');
+  await confirm.click();
+  return dialog;
+}
+
+test('Settings commits preferences across tabs and preserves a paused timer', async ({
   page,
   context,
 }) => {
-  test.setTimeout(45_000);
-  await page.goto('/overview');
-  await task(page, 'Saved in backup');
+  await page.goto('/focus');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const paused = await page.getByRole('timer').innerText();
+  const peer = await context.newPage();
+  await peer.goto('/overview');
   const panel = await settings(page);
-  await panel
-    .getByRole('heading', { name: 'Data management' })
-    .scrollIntoViewIfNeeded();
-  await expect(
-    panel.getByRole('button', { name: 'Close', exact: true }),
-  ).toBeInViewport();
-  const downloaded = page.waitForEvent('download');
-  await panel.getByRole('button', { name: 'Export backup' }).click();
-  const download = await downloaded;
-  const path = await download.path();
-  if (!path) throw new Error('Missing downloaded backup');
-  const fileContents = await readFile(path);
-  expect(JSON.parse(fileContents.toString())).toMatchObject({
-    format: 'doop-backup',
-    version: 2,
-    tasks: [{ title: 'Saved in backup' }],
+  await panel.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await expect(peer.locator('html')).toHaveAttribute('data-appearance', 'dark');
+  const duration = panel.getByLabel('Default focus minutes');
+  await duration.fill('45');
+  await duration.press('Tab');
+  await expect(panel.getByText('Settings saved.')).toBeVisible();
+  await panel.getByLabel('Focus alert sound').selectOption('chime');
+  await expect(panel.getByLabel('Focus alert sound')).toBeEnabled();
+  await panel.getByLabel('Break alert sound').selectOption('soft-tone');
+  await expect(panel.getByLabel('Break alert sound')).toBeEnabled();
+  const backup = await exportFile(page);
+  const model = await decodeRecoveryPortable(
+    new Blob([new Uint8Array(backup)]),
+  );
+  expect(model.extensions.focusCueSettings).toMatchObject({
+    focusSound: 'chime',
+    breakSound: 'soft-tone',
   });
   await page.keyboard.press('Escape');
-  await task(page, 'Added after export');
+  await expect(page.getByRole('timer')).toHaveText(paused);
+});
 
-  const peer = await context.newPage();
-  await peer.goto('/focus');
-  await button(peer, 'Start').click();
-  await expect(button(peer, 'Pause')).toBeVisible();
-
+test('reports malformed backups, offers a validated copy, and gates replacement without a safety-file API', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.assign(window, { showSaveFilePicker: undefined }),
+  );
+  await page.goto('/overview');
+  await task(page, 'Keep this task');
   await settings(page);
-  await file(page, '{ broken');
+  await importFile(page, '{ broken');
+  await expect(page.getByRole('alert')).toContainText('could not be verified');
+  const current = await exportFile(page);
+  await importFile(page, current);
   await expect(
-    panel.getByText('This file does not contain valid JSON.'),
+    page.getByRole('heading', { name: 'Backup validated' }),
   ).toBeVisible();
-  await file(page, '{"format":"doop-backup","version":999}');
   await expect(
-    panel.getByText('This backup version is unsupported.'),
+    page.getByRole('button', { name: 'Download validated Backup v3' }),
   ).toBeVisible();
-  await page.getByLabel('JSON backup file').evaluate((input) => {
+  await page
+    .getByRole('button', { name: 'Protected Replace', exact: true })
+    .click();
+  const replace = page.getByRole('dialog', { name: 'Protected Replace' });
+  await expect(replace).toContainText('cannot verify an external safety file');
+  await expect(
+    replace.getByRole('button', { name: 'Confirm', exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Keep this task', { exact: true })).toBeVisible();
+});
+
+test('restores a mixed backup into a verified empty workspace and preserves derived metrics', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.assign(window, { showSaveFilePicker: undefined }),
+  );
+  const source = mixedWorkspace();
+  source.base.settings.preferences.language = 'en';
+  source.extensions.focusCycle = null;
+  source.extensions.focusCueSettings = {
+    revision: source.workspace.sourceRevision,
+    focusEnabled: false,
+    breakEnabled: true,
+    focusSound: 'chime',
+    breakSound: 'soft-tone',
+    volume: 35,
+  };
+  const file = await encodeRecoveryPortable(source);
+  await page.goto('/overview');
+  await settings(page);
+  await importFile(page, Buffer.from(await file.arrayBuffer()));
+  await expect(
+    page.getByRole('heading', { name: 'Backup validated' }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Protected Replace', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Protected Replace' });
+  await expect(dialog).toContainText('verified empty');
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(
+    page.getByText('The operation was confirmed in storage.'),
+  ).toBeVisible();
+  const restored = await decodeRecoveryPortable(
+    new Blob([new Uint8Array(await exportFile(page))]),
+  );
+  expect(restored.extensions.focusCueSettings).toEqual(
+    source.extensions.focusCueSettings,
+  );
+  await expect(page.getByLabel('Focus alert sound')).toHaveValue('chime');
+  await expect(page.getByLabel('Break alert sound')).toHaveValue('soft-tone');
+  expect(metrics(restored)).toEqual(metrics(source));
+  expect(restored.extensions.taskCompletionEvents).toEqual(
+    expect.arrayContaining(source.extensions.taskCompletionEvents),
+  );
+});
+
+test('merges compatible records after explicit conflict choices and deduplicates the next import', async ({
+  page,
+}) => {
+  await allowSimulatedExternalFile(page);
+  await page.goto('/overview');
+  const source = mixedWorkspace();
+  source.base.settings.preferences.language = 'en';
+  source.extensions.focusCycle = null;
+  const original = Buffer.from(
+    await (await encodeRecoveryPortable(source)).arrayBuffer(),
+  );
+  await settings(page);
+  await importFile(page, original);
+  await expect(
+    page.getByRole('heading', { name: 'Backup validated' }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Protected Replace', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Protected Replace' })
+    .getByRole('button', { name: 'Confirm', exact: true })
+    .click();
+  await expect(
+    page.getByText('The operation was confirmed in storage.'),
+  ).toBeVisible();
+
+  const alternate = mixedWorkspace(1);
+  alternate.base.settings.preferences.language = 'en';
+  alternate.extensions.focusCycle = null;
+  alternate.base.tasks[1].title = 'Imported wording';
+  const next = Buffer.from(
+    await (await encodeRecoveryPortable(alternate)).arrayBuffer(),
+  );
+  for (const expected of [
+    'The operation was confirmed in storage.',
+    'The compatible records are already present.',
+  ]) {
+    await importFile(page, next);
+    await expect(
+      page.getByRole('heading', { name: 'Backup validated' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Merge', exact: true }).click();
+    const merge = page.getByRole('dialog', { name: 'Merge', exact: true });
+    const confirm = merge.getByRole('button', { name: 'Confirm', exact: true });
+    await expect(confirm).toBeDisabled();
+    await merge
+      .getByRole('button', { name: 'Write and verify safety backup' })
+      .click();
+    await expect(
+      merge.getByText('Safety backup written, closed and verified.'),
+    ).toBeVisible();
+    for (const choice of await merge
+      .getByRole('button', { name: 'Confirm choice', exact: true })
+      .all())
+      await choice.click();
+    await confirm.click();
+    await expect(page.getByText(expected, { exact: true })).toBeVisible();
+  }
+  const merged = await decodeRecoveryPortable(
+    new Blob([new Uint8Array(await exportFile(page))]),
+  );
+  expect(
+    merged.base.tasks.filter(({ id }) => id === 'synthetic-0'),
+  ).toHaveLength(1);
+  expect(
+    merged.base.tasks.find(({ id }) => id === source.base.tasks[1].id)?.title,
+  ).toBe(source.base.tasks[1].title);
+  expect(merged.extensions.taskCompletionEvents).toHaveLength(
+    source.extensions.taskCompletionEvents.length,
+  );
+});
+
+test('blocks a mismatching external safety file', async ({ page }) => {
+  await allowSimulatedExternalFile(page, true);
+  await page.goto('/overview');
+  await task(page, 'Current only');
+  await settings(page);
+  await importFile(page, await exportFile(page));
+  await expect(
+    page.getByRole('heading', { name: 'Backup validated' }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Protected Replace', exact: true })
+    .click();
+  const replace = page.getByRole('dialog', { name: 'Protected Replace' });
+  await replace
+    .getByRole('button', { name: 'Write and verify safety backup' })
+    .click();
+  await expect(replace.getByRole('alert')).toContainText(
+    'safety file could not be verified',
+  );
+  await expect(
+    replace.getByRole('button', { name: 'Confirm', exact: true }),
+  ).toBeDisabled();
+});
+
+test('recovers a valid oversized v2 file in Settings and leaves the destination unchanged', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto('/overview');
+  await task(page, 'Current workspace remains authoritative');
+  await settings(page);
+  const backup = mixedWorkspace().base;
+  await page.getByLabel('JSON backup file').evaluate((input, source) => {
     if (!(input instanceof HTMLInputElement))
-      throw new Error('Backup input missing');
-    const block = new Blob(['x'.repeat(1024 * 1024)]);
+      throw new Error('Missing backup input');
     const transfer = new DataTransfer();
+    const chunk = new Blob([' '.repeat(1024 * 1024)]);
     transfer.items.add(
       new File(
-        Array.from({ length: 65 }, () => block),
-        'oversized.json',
+        [JSON.stringify(source), ...Array.from({ length: 65 }, () => chunk)],
+        'large-v2.json',
+        { type: 'application/json' },
       ),
     );
     input.files = transfer.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  }, backup);
   await expect(
-    panel.getByText('Choose a backup file no larger than 64 MiB.'),
-  ).toBeVisible();
-  await file(page, fileContents);
-  const confirmation = page.getByRole('dialog', {
-    name: 'Replace local data?',
-  });
-  await expect(
-    confirmation.getByRole('button', { name: 'Cancel' }),
-  ).toBeFocused();
-  await expect(confirmation).toHaveAccessibleDescription(
-    /Any active timer and Pomodoro cycle will be cleared/,
+    page.getByRole('heading', { name: 'Backup validated' }),
+  ).toBeVisible({ timeout: 65_000 });
+  const downloaded = page.waitForEvent('download');
+  await page
+    .getByRole('button', { name: 'Download validated Backup v3' })
+    .click();
+  const result = await readFile(await (await downloaded).path());
+  const converted = await decodeRecoveryPortable(
+    new Blob([new Uint8Array(result)]),
   );
+  expect(converted.base.tasks).toEqual(expect.arrayContaining(backup.tasks));
   await page.keyboard.press('Escape');
   await expect(
-    panel.getByRole('button', { name: 'Import backup' }),
-  ).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.getByText('Added after export')).toBeVisible();
-
-  await settings(page);
-  await file(page, fileContents);
-  await confirmation.getByRole('button', { name: 'Replace data' }).click();
-  await expect(panel.getByText('Backup restored.')).toBeVisible();
-  await expect(peer.getByText('Ready to focus')).toBeVisible();
-  await expect(peer.getByRole('timer')).toHaveText('25:00');
-  await page.keyboard.press('Escape');
-  await expect(page.getByText('Saved in backup')).toBeVisible();
-  await expect(page.getByText('Added after export')).toHaveCount(0);
-  await peer.reload();
-  await expect(peer.getByText('Ready to focus')).toBeVisible();
+    page.getByText('Current workspace remains authoritative', { exact: true }),
+  ).toBeVisible();
 });
 
-test('failed replacement rolls back and Clear All Data requires confirmation', async ({
+test('a paused Focus session blocks destructive actions without losing progress', async ({
   page,
 }) => {
-  test.setTimeout(45_000);
+  await page.goto('/focus');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const remaining = await page.getByRole('timer').innerText();
+  await settings(page);
+  const reset = await confirmReset(page, 'Factory Reset');
+  await expect(reset.getByRole('alert')).toContainText(
+    'Finish or resolve Focus',
+  );
+  await reset.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('timer')).toHaveText(remaining);
+});
+
+test('Arabic dark Settings and destructive confirmation reflow with keyboard focus', async ({
+  page,
+}) => {
+  await page.goto('/overview');
+  const panel = await settings(page);
+  await panel.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await panel.getByRole('radio', { name: 'العربية', exact: true }).check();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'dark');
+  const trigger = page.getByRole('button', {
+    name: 'إعادة ضبط المصنع',
+    exact: true,
+  });
+  await trigger.press('Enter');
+  const reset = page.getByRole('dialog', { name: 'إعادة ضبط المصنع' });
+  await expect(
+    reset.getByRole('button', { name: 'إلغاء', exact: true }),
+  ).toBeFocused();
+  await expect(reset.getByLabel('اكتب DELETE للتأكيد')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});
+
+test('a responsive peer blocks clear and keeps its draft', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/overview');
+  await task(page, 'Current workspace');
+  const peer = await context.newPage();
+  await peer.goto('/overview');
+  await overviewActions(peer).click();
+  await peer.getByRole('button', { name: 'New Task', exact: true }).click();
+  await peer.getByLabel('Task title').fill('Unsaved in another tab');
+  await settings(page);
+  const clear = await confirmReset(page, 'Clear Productivity Data');
+  await expect(clear.getByRole('alert')).toContainText('Close other tabs');
+  await expect(peer.getByLabel('Task title')).toHaveValue(
+    'Unsaved in another tab',
+  );
+  await peer.close();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const state = await navigator.locks.query();
+          return state.held?.filter(
+            ({ name }) => name === 'doop-development-v6:live-documents',
+          ).length;
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(1);
+  await clear.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(
+    page.getByText('The operation was confirmed in storage.'),
+  ).toBeVisible();
+});
+
+test('aborts a failed reset, preserves settings on Clear, and restores defaults on Factory Reset', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
-    const write = IDBObjectStore.prototype.put;
+    const add = IDBObjectStore.prototype.add;
     let failed = false;
-    IDBObjectStore.prototype.put = function (record, key) {
-      const request = write.call(this, record, key);
+    IDBObjectStore.prototype.add = function (value, key) {
+      const request = add.call(this, value, key);
       if (
         !failed &&
-        this.name === 'metadata' &&
-        record.preferences?.theme === 'indigo'
+        typeof key === 'string' &&
+        key.startsWith('receipt:data:')
       ) {
         failed = true;
         this.transaction.abort();
       }
       return request;
     };
-    Storage.prototype.setItem = () => {
-      throw new DOMException(
-        'Preference cache is unavailable',
-        'QuotaExceededError',
-      );
-    };
-    Storage.prototype.removeItem = () => {
-      throw new DOMException(
-        'Preference cache cannot be rolled back',
-        'QuotaExceededError',
-      );
+  });
+  await page.goto('/overview');
+  await task(page, 'Keep until committed');
+  const panel = await settings(page);
+  await panel.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'dark');
+  const clear = await confirmReset(page, 'Clear Productivity Data');
+  await expect(clear.getByRole('alert')).toContainText(
+    'could not be completed',
+  );
+  const rollback = await decodeRecoveryPortable(
+    new Blob([new Uint8Array(await exportFile(page, clear))]),
+  );
+  expect(rollback.base.tasks).toMatchObject([
+    { title: 'Keep until committed' },
+  ]);
+  await clear.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(
+    page.getByText('The operation was confirmed in storage.'),
+  ).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'dark');
+  const cleared = await decodeRecoveryPortable(
+    new Blob([new Uint8Array(await exportFile(page))]),
+  );
+  expect(cleared.base.tasks).toEqual([]);
+  expect(cleared.workspace.clearedThrough).toBeDefined();
+  await confirmReset(page, 'Factory Reset');
+  await expect(
+    page.getByText('The operation was confirmed in storage.'),
+  ).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-appearance',
+    'system',
+  );
+  const factory = await decodeRecoveryPortable(
+    new Blob([new Uint8Array(await exportFile(page))]),
+  );
+  expect(factory.workspace.clearedThrough).toBeUndefined();
+});
+
+test('reconciles a committed reset after reload without erasing new records', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (key !== 'doop-development-v6:data-operation') remove.call(this, key);
     };
   });
   await page.goto('/overview');
-  await task(page, 'Keep until confirmed');
-  const panel = await settings(page);
-  await panel.getByRole('radio', { name: 'Rose', exact: true }).check();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'rose');
-  const backup = {
-    format: 'doop-backup',
-    version: 2,
-    exportedAt: '2026-03-08T10:00:00.000Z',
-    tasks: [],
-    habits: [],
-    schedules: [],
-    completions: [],
-    sessions: [],
-    settings: {
-      preferences: { appearance: 'dark', theme: 'indigo', language: 'en' },
-      workspace: { ...defaultFocusSettings, dailyGoal: 8 },
-    },
-  };
-  await file(page, JSON.stringify(backup));
-  const confirmation = page.getByRole('dialog', {
-    name: 'Replace local data?',
-  });
-  await confirmation
-    .getByRole('button', { name: 'Replace data' })
-    .press('Enter');
-  await expect(confirmation.getByRole('alert')).toContainText(
-    'couldn’t be completed',
-  );
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'rose');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await expect(page.getByText('Keep until confirmed')).toBeVisible();
-
+  await task(page, 'Before recorded clear');
   await settings(page);
-  await file(page, JSON.stringify(backup));
-  await confirmation.getByRole('button', { name: 'Replace data' }).click();
-  await expect(panel.getByText('Backup restored.')).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo');
-  await expect(panel.getByLabel('Daily focus goal')).toHaveValue('8');
-
-  await panel.getByRole('button', { name: 'Clear All Data' }).click();
-  const clear = page.getByRole('dialog', { name: 'Clear all local data?' });
-  await expect(clear.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expect(clear).toHaveAccessibleDescription(
-    /This removes all Doop tasks/,
-  );
-  await clear.getByRole('button', { name: 'Cancel' }).press('Enter');
-  await expect(panel.getByLabel('Daily focus goal')).toHaveValue('8');
-  await panel.getByRole('button', { name: 'Clear All Data' }).click();
-  await clear.getByRole('button', { name: 'Clear All Data' }).click();
-  await expect(panel.getByText('Local data cleared.')).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'emerald');
-  await expect(panel.getByLabel('Daily focus goal')).toHaveValue('6');
+  await confirmReset(page, 'Clear Productivity Data');
+  await expect(
+    page.getByText('The operation was confirmed in storage.'),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await task(page, 'Keep after recorded clear');
   await page.reload();
-  await expect(page.getByText('0 of 6 sessions')).toBeVisible();
-  await expect(page.getByText('Keep until confirmed')).toHaveCount(0);
-});
-
-test('exports the committed preference from another tab', async ({
-  page,
-  context,
-}) => {
-  const peer = await context.newPage();
-  await peer.goto('/overview');
-  await expect(peer.locator('html')).toHaveAttribute('data-theme', 'emerald');
-  await page.goto('/overview');
-  const panel = await settings(page);
-  await panel.getByRole('radio', { name: 'Indigo' }).check();
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('doop.preferences')))
-    .toContain('indigo');
-  const peerPanel = await settings(peer);
-  const response = peer.waitForEvent('download');
-  await peerPanel.getByRole('button', { name: 'Export backup' }).click();
-  const path = await (await response).path();
-  if (!path) throw new Error('Missing backup');
-  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
-    settings: { preferences: { theme: 'indigo' } },
-  });
-});
-
-for (const replacement of ['import', 'clear'] as const) {
-  test(
-    'drops pending timer retry when a peer misses ' +
-      replacement +
-      ' notification',
-    async ({ page, context }) => {
-      const peer = await context.newPage();
-      await peer.addInitScript(() => {
-        const Native = window.BroadcastChannel;
-        window.BroadcastChannel = class extends Native {
-          constructor(name: string) {
-            super(name);
-            if (name === 'doop-workspace-replacement')
-              this.addEventListener('message', (event) =>
-                event.stopImmediatePropagation(),
-              );
-          }
-        };
-        const put = IDBObjectStore.prototype.put;
-        let fail = true;
-        IDBObjectStore.prototype.put = function (row, key) {
-          if (this.name === 'activeSession' && fail) {
-            fail = false;
-            throw new DOMException(
-              'First timer start aborted',
-              'QuotaExceededError',
-            );
-          }
-          return put.call(this, row, key);
-        };
-      });
-      await peer.goto('/focus');
-      await button(peer, 'Start').click();
-      await expect(button(peer, 'Retry timer action')).toBeVisible();
-      await page.goto('/overview');
-      const panel = await settings(page);
-      if (replacement === 'clear') {
-        await panel.getByRole('button', { name: 'Clear All Data' }).click();
-        await page
-          .getByRole('dialog', { name: 'Clear all local data?' })
-          .getByRole('button', { name: 'Clear All Data' })
-          .click();
-        await expect(panel.getByText('Local data cleared.')).toBeVisible();
-      } else {
-        await file(
-          page,
-          JSON.stringify({
-            format: 'doop-backup',
-            version: 2,
-            exportedAt: '2026-03-08T10:00:00.000Z',
-            tasks: [],
-            habits: [],
-            schedules: [],
-            completions: [],
-            sessions: [],
-            settings: {
-              workspace: null,
-              preferences: {
-                language: 'en',
-                appearance: 'system',
-                theme: 'emerald',
-              },
-            },
-          }),
-        );
-        await page
-          .getByRole('dialog', { name: 'Replace local data?' })
-          .getByRole('button', { name: 'Replace data' })
-          .click();
-        await expect(panel.getByText('Backup restored.')).toBeVisible();
-      }
-      await expect(button(peer, 'Retry timer action')).toBeHidden();
-      await expect(peer.getByText('Ready to focus')).toBeVisible();
-      await expect(peer.getByRole('timer')).toHaveText('25:00');
-      await expect(
-        peer.getByText(
-          'Workspace data was replaced. Start a new timer action if needed.',
-        ),
-      ).toBeVisible();
-    },
-  );
-}
-
-test('exports one large record and cumulative history without the old size cap', async ({
-  page,
-}) => {
-  await page.goto('/focus');
-  await expect(button(page, 'Start')).toBeVisible();
-  async function seed(sizes: number[]) {
-    await page.evaluate(async (sizes) => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open('doop-workspace');
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(['habits', 'schedules'], 'readwrite');
-          tx.oncomplete = () => resolve();
-          tx.onabort = () => reject(tx.error);
-          for (const [index, size] of sizes.entries()) {
-            const id = 'large-' + index;
-            const at = '2026-03-08T10:00:00.000Z';
-            tx.objectStore('habits').put({
-              id,
-              name: id,
-              description: 'x'.repeat(size),
-              createdAt: at,
-              updatedAt: at,
-              deletedAt: null,
-              status: 'active',
-              archivedAt: null,
-              archivePeriods: [],
-              deletedLocalDate: null,
-              startDate: '2026-03-08',
-            });
-            tx.objectStore('schedules').put({
-              id: id + '-schedule',
-              habitId: id,
-              weekdays: [1],
-              effectiveFrom: '2026-03-08',
-              effectiveTo: null,
-              createdAt: at,
-            });
-          }
-        });
-      } finally {
-        db.close();
-      }
-    }, sizes);
-  }
-  const mb = 1024 * 1024;
-  const panel = await settings(page);
-  for (const sizes of [[11 * mb], [4 * mb, 4 * mb, 4 * mb]]) {
-    await seed(sizes);
-    const response = page.waitForEvent('download');
-    await panel.getByRole('button', { name: 'Export backup' }).click();
-    const path = await (await response).path();
-    if (!path) throw new Error('Missing large backup');
-    const backup = JSON.parse(await readFile(path, 'utf8')) as {
-      habits: { description: string }[];
-    };
-    expect(backup.habits.map((row) => row.description.length)).toEqual(sizes);
-  }
+  await expect(
+    page.getByText('Keep after recorded clear', { exact: true }),
+  ).toBeVisible();
+  await settings(page);
+  await page.getByRole('button', { name: 'Check operation status' }).click();
+  await expect(
+    page.getByText('The operation was confirmed in storage.'),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(
+    page.getByText('Keep after recorded clear', { exact: true }),
+  ).toBeVisible();
 });

@@ -1,5 +1,5 @@
+import { injectTaskText } from './task-messages';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { LocalizationService } from '../../../core/localization/localization.service';
 import { PersistenceService } from '../../../core/persistence/persistence.service';
 import { TasksService } from '../application/tasks.service';
 
@@ -34,5 +34,5 @@ import { TasksService } from '../application/tasks.service';
 export class TaskLoadStateComponent {
   protected readonly persistence = inject(PersistenceService);
   protected readonly tasks = inject(TasksService);
-  protected readonly text = inject(LocalizationService).tasks;
+  protected readonly text = injectTaskText();
 }

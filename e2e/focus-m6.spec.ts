@@ -1,40 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { WorkspaceRecords } from '../src/app/core/domain/workspace-records';
+import { readFocus } from './focus-native';
 
 const button = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true });
-
-async function persisted(page: Page) {
-  return page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('doop-workspace');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      const transaction = db.transaction([
-        'activeSession',
-        'sessions',
-        'cycle',
-      ]);
-      function all<K extends 'activeSession' | 'sessions' | 'cycle'>(store: K) {
-        return new Promise<WorkspaceRecords[K][]>((resolve, reject) => {
-          const request = transaction.objectStore(store).getAll();
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-      }
-      const [active, sessions, cycle] = await Promise.all([
-        all('activeSession'),
-        all('sessions'),
-        all('cycle'),
-      ]);
-      return { active, sessions, cycle };
-    } finally {
-      db.close();
-    }
-  });
-}
 
 async function custom(page: Page, hours: string, minutes: string) {
   await button(page, 'Custom duration').click();
@@ -91,9 +59,9 @@ test('failed Continue keeps the session paused and keyboard Retry resumes it', a
     let failed = false;
     IDBObjectStore.prototype.put = function (value, key) {
       if (
-        this.name === 'activeSession' &&
-        value?.status === 'running' &&
-        value.accumulatedActiveMs > 0 &&
+        this.name === 'deviceLocal' &&
+        value?.active?.status === 'running' &&
+        value.active.accumulatedActiveMs > 0 &&
         !failed
       ) {
         failed = true;
@@ -104,19 +72,20 @@ test('failed Continue keeps the session paused and keyboard Retry resumes it', a
   });
   await page.clock.install();
   await page.goto('/focus');
+  await button(page, 'Stopwatch').click();
   await button(page, 'Start').click();
   await expect(button(page, 'Pause')).toBeVisible();
   await page.clock.fastForward(3000);
   await button(page, 'Stop').click();
-  const dialog = page.getByRole('dialog', { name: 'Stop focus session?' });
+  const dialog = page.getByRole('dialog', { name: 'Stop stopwatch?' });
   await dialog.getByRole('button', { name: 'Continue session' }).press('Enter');
   await expect(
     page.getByRole('alert').filter({ hasText: 'still paused' }),
   ).toBeVisible();
-  expect((await persisted(page)).active[0].status).toBe('paused');
+  expect((await readFocus(page)).active[0].status).toBe('paused');
   await button(page, 'Retry timer action').press('Enter');
   await expect(button(page, 'Pause')).toBeFocused();
-  expect((await persisted(page)).active[0].status).toBe('running');
+  expect((await readFocus(page)).active[0].status).toBe('running');
 });
 
 test('settings changed in another tab apply to the next break without changing the active break', async ({
@@ -132,61 +101,31 @@ test('settings changed in another tab apply to the next break without changing t
   const peer = await context.newPage();
   await peer.goto('/focus');
   await expect(button(peer, 'Pause')).toBeVisible();
-  // The settings row can also be changed by another supported client while a timer is active.
-  await peer.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const q = indexedDB.open('doop-workspace');
-      q.onsuccess = () => resolve(q.result);
-      q.onerror = () => reject(q.error);
-    });
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('settings', 'readwrite');
-        const store = tx.objectStore('settings');
-        const get = store.get('settings');
-        get.onsuccess = () =>
-          store.put({ ...get.result, shortBreakDurationMinutes: 2 });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } finally {
-      db.close();
-    }
-  });
+  await button(peer, 'Break settings').click();
+  const settings = peer.getByRole('dialog', { name: 'Break settings' });
+  await settings.getByLabel('Short break minutes').fill('2');
+  await settings.getByLabel('Break transition').selectOption('automatic');
+  await settings.getByRole('button', { name: 'Apply' }).click();
+  await expect(settings).toBeHidden();
+  await page.bringToFront();
   await page.clock.fastForward(295_000);
   await page.clock.runFor(6000);
   await expect(
     page.getByRole('heading', { name: 'Short break' }),
   ).toBeVisible();
-  expect((await persisted(page)).active[0].plannedDurationMs).toBe(120_000);
-  await peer.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const q = indexedDB.open('doop-workspace');
-      q.onsuccess = () => resolve(q.result);
-      q.onerror = () => reject(q.error);
-    });
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('settings', 'readwrite');
-        const store = tx.objectStore('settings');
-        const get = store.get('settings');
-        get.onsuccess = () =>
-          store.put({ ...get.result, shortBreakDurationMinutes: 3 });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } finally {
-      db.close();
-    }
-  });
+  expect((await readFocus(page)).active[0].plannedDurationMs).toBe(120_000);
+  await button(peer, 'Break settings').click();
+  await settings.getByLabel('Short break minutes').fill('3');
+  await settings.getByRole('button', { name: 'Apply' }).click();
+  await expect(settings).toBeHidden();
   await page.reload();
   await expect(
     page.getByRole('heading', { name: 'Short break' }),
   ).toBeVisible();
-  expect((await persisted(page)).active[0].plannedDurationMs).toBe(120_000);
+  expect((await readFocus(page)).active[0].plannedDurationMs).toBe(120_000);
 });
 
-test('validates durations, persists selections, extends repeatedly and saves an early stop as partial', async ({
+test('validates durations, persists selections, extends repeatedly and saves an early stop as Interrupted', async ({
   page,
 }) => {
   await page.clock.install();
@@ -206,29 +145,23 @@ test('validates durations, persists selections, extends repeatedly and saves an 
   await expect(timer).toHaveText('08:00:00');
   dialog = await custom(page, '0', '5');
   await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(timer).toHaveText('05:00');
   await page.reload();
   await expect(timer).toHaveText('05:00');
   await button(page, 'Start').press('Enter');
   await button(page, 'Add 5 minutes').click();
   await expect
-    .poll(async () => (await persisted(page)).active[0]?.plannedDurationMs)
+    .poll(async () => (await readFocus(page)).active[0]?.plannedDurationMs)
     .toBe(600_000);
   await button(page, 'Add 5 minutes').click();
   await expect
-    .poll(async () => (await persisted(page)).active[0]?.plannedDurationMs)
+    .poll(async () => (await readFocus(page)).active[0]?.plannedDurationMs)
     .toBe(900_000);
   await page.clock.fastForward(45_000);
   await button(page, 'Stop').click();
-  const stop = page.getByRole('dialog', { name: 'Stop focus session?' });
-  await expect(
-    stop.getByRole('button', { name: 'Continue session' }),
-  ).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(button(page, 'Pause')).toBeVisible();
-  await button(page, 'Stop').click();
-  await stop.getByRole('button', { name: 'Save as partial' }).click();
-  await expect(stop).toBeHidden();
-  const data = await persisted(page);
+  await expect(page.getByText('Interrupted session saved.')).toBeVisible();
+  const data = await readFocus(page);
   expect(data.sessions).toMatchObject([
     { type: 'timer', status: 'partial', plannedDurationSeconds: 900 },
   ]);
@@ -236,11 +169,7 @@ test('validates durations, persists selections, extends repeatedly and saves an 
   expect(data.sessions[0].actualDurationSeconds).toBeLessThan(900);
   expect(data.active).toEqual([]);
   expect(data.cycle).toEqual([]);
-  await button(page, 'Start').click();
-  await button(page, 'Stop').click();
-  await stop.getByRole('button', { name: 'Discard' }).click();
-  await expect(stop).toBeHidden();
-  expect((await persisted(page)).sessions).toHaveLength(1);
+  expect((await readFocus(page)).sessions).toHaveLength(1);
 });
 
 test('persists manual and automatic break choices and skips a long break without altering history', async ({
@@ -257,12 +186,12 @@ test('persists manual and automatic break choices and skips a long break without
   await expect(button(page, 'Start break')).toBeVisible();
   await page.reload();
   await expect(button(page, 'Start break')).toBeVisible();
-  expect((await persisted(page)).cycle).toMatchObject([
+  expect((await readFocus(page)).cycle).toMatchObject([
     { completedFocusSessions: 1, pendingBreak: 'short' },
   ]);
   await button(page, 'Skip break').click();
   await expect(button(page, 'Start')).toBeVisible();
-  expect((await persisted(page)).cycle).toMatchObject([
+  expect((await readFocus(page)).cycle).toMatchObject([
     { completedFocusSessions: 1, pendingBreak: null },
   ]);
   await breaks(page, 'automatic');
@@ -271,7 +200,7 @@ test('persists manual and automatic break choices and skips a long break without
   await page.clock.fastForward(295_000);
   await page.clock.runFor(6000);
   await expect(page.getByRole('heading', { name: 'Long break' })).toBeVisible();
-  expect((await persisted(page)).active).toMatchObject([
+  expect((await readFocus(page)).active).toMatchObject([
     { type: 'long-break', plannedDurationMs: 120_000 },
   ]);
   await button(page, 'Pause').click();
@@ -282,7 +211,7 @@ test('persists manual and automatic break choices and skips a long break without
   await expect(button(page, 'Pause')).toBeVisible();
   await button(page, 'Skip break').click();
   await expect(button(page, 'Start')).toBeVisible();
-  const saved = await persisted(page);
+  const saved = await readFocus(page);
   expect(saved.cycle).toMatchObject([
     { completedFocusSessions: 0, pendingBreak: null },
   ]);
@@ -292,7 +221,7 @@ test('persists manual and automatic break choices and skips a long break without
   ]);
 });
 
-test('recovers a running Stopwatch after closing its tab and saves elapsed time without advancing the cycle', async ({
+test('retains an uncertain running Stopwatch after closing its tab without crediting the missing interval', async ({
   page,
   context,
 }) => {
@@ -301,8 +230,8 @@ test('recovers a running Stopwatch after closing its tab and saves elapsed time 
   await button(page, 'Stopwatch').click();
   await button(page, 'Start').click();
   await expect(button(page, 'Pause')).toBeVisible();
-  const active = (await persisted(page)).active[0];
-  const reopenedAt = new Date(Date.parse(active.startedAt) + 20_000);
+  const active = (await readFocus(page)).active[0];
+  const reopenedAt = new Date(Date.parse(active.startedAt) + 65_000);
   await page.close();
   const reopened = await context.newPage();
   await reopened.clock.setFixedTime(reopenedAt);
@@ -310,21 +239,17 @@ test('recovers a running Stopwatch after closing its tab and saves elapsed time 
   await expect(
     reopened.getByRole('heading', { name: 'Stopwatch' }),
   ).toBeVisible();
-  await expect(reopened.getByRole('timer')).toHaveText(/^\s*00:2/);
-  await button(reopened, 'Stop').click();
-  const stop = reopened.getByRole('dialog', { name: 'Stop stopwatch?' });
-  await stop.getByRole('button', { name: 'Save session' }).click();
-  await expect(stop).toBeHidden();
-  const data = await persisted(reopened);
+  await expect(reopened.getByText('Session timing is uncertain')).toBeVisible();
+  expect((await readFocus(reopened)).active).toEqual([active]);
+  await button(reopened, 'Discard unverified session').click();
+  await expect(button(reopened, 'Start')).toBeVisible();
+  const data = await readFocus(reopened);
   expect(data.active).toEqual([]);
   expect(data.cycle).toEqual([]);
-  expect(data.sessions).toMatchObject([
-    { type: 'stopwatch', plannedDurationSeconds: null, status: 'completed' },
-  ]);
-  expect(data.sessions[0].actualDurationSeconds).toBeGreaterThanOrEqual(20);
+  expect(data.sessions).toEqual([]);
 });
 
-test('a subsecond Stopwatch can be discarded but cannot be saved', async ({
+test('a Stopwatch below one minute can be discarded but cannot be saved', async ({
   page,
 }) => {
   await page.goto('/focus');
@@ -342,5 +267,5 @@ test('a subsecond Stopwatch can be discarded but cannot be saved', async ({
   ).toBeDisabled();
   await stop.getByRole('button', { name: 'Discard' }).press('Enter');
   await expect(stop).toBeHidden();
-  expect((await persisted(page)).sessions).toEqual([]);
+  expect((await readFocus(page)).sessions).toEqual([]);
 });

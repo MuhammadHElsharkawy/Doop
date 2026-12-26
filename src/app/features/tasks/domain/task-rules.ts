@@ -7,12 +7,26 @@ import type {
 
 export const priorities = ['low', 'medium', 'high'] as const;
 export const filters = ['all', 'pending', 'completed', 'overdue'] as const;
-export const sorts = ['dueDate', 'priority', 'created', 'updated'] as const;
+export const sorts = [
+  'dueDate',
+  'priority',
+  'created',
+  'updated',
+  'manual',
+] as const;
+export const dueFilters = [
+  'any',
+  'today',
+  'upcoming',
+  'past',
+  'undated',
+] as const;
+export type TaskDueFilter = (typeof dueFilters)[number];
 export type TaskFilter = (typeof filters)[number];
 export type TaskSort = (typeof sorts)[number];
 export type TaskDraft = Pick<
   Task,
-  'title' | 'priority' | 'dueDate' | 'expectedSessions'
+  'title' | 'priority' | 'dueDate' | 'expectedSessions' | 'description' | 'tags'
 >;
 type DraftFields = { [K in keyof TaskDraft]: string };
 export type DraftField = keyof DraftFields;
@@ -45,6 +59,7 @@ export function selectTasks(
     priority: (a: Task, b: Task) => withPriority(a, b) || byDue(a, b),
     created: (a: Task, b: Task) => b.createdAt.localeCompare(a.createdAt),
     updated: byUpdated,
+    manual: (a: Task, b: Task) => byDue(a, b) || withPriority(a, b),
   }[sort];
   return tasks
     .filter(
@@ -64,23 +79,7 @@ export function selectTodayTasks(
   tasks: readonly Task[],
   today: LocalDate,
 ): Task[] {
-  const group = (task: Task) =>
-    task.dueDate === null ? 2 : task.dueDate === today ? 1 : 0;
-  return tasks
-    .filter(
-      (task) =>
-        task.deletedAt === null &&
-        task.status === 'pending' &&
-        (task.dueDate === null || task.dueDate <= today),
-    )
-    .sort(
-      (a, b) =>
-        group(a) - group(b) ||
-        withPriority(a, b) ||
-        byUpdated(a, b) ||
-        a.id.localeCompare(b.id),
-    )
-    .slice(0, 5);
+  return selectTasks(tasks, today, 'pending', 'priority');
 }
 
 export function selectDueTodayTotals(tasks: readonly Task[], today: LocalDate) {
@@ -105,32 +104,62 @@ export function countTaskSessions(
   return counts;
 }
 
-export function validateTaskDraft(
-  fields: DraftFields,
-  malformedDate = false,
-): { valid: true; draft: TaskDraft } | { valid: false; invalid: DraftField[] } {
-  const title = fields.title.trim();
-  const priority = priorities.find((choice) => choice === fields.priority);
-  const dueDate = isLocalDate(fields.dueDate) ? fields.dueDate : null;
-  const expected = fields.expectedSessions
+export function isExpectedSessions(value: number | null): boolean {
+  return value === null || (Number.isSafeInteger(value) && value > 0);
+}
+
+export function parseExpectedSessions(
+  input: string,
+): number | null | undefined {
+  const expected = input
     .trim()
     .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) =>
       String(digit.charCodeAt(0) & 15),
     );
-  const expectedSessions =
+  const value =
     expected === '' ? null : /^\d+$/.test(expected) ? Number(expected) : NaN;
+  return isExpectedSessions(value) ? value : undefined;
+}
+
+export function parseTaskTitle(value: string): string | undefined {
+  return value.trim() || undefined;
+}
+
+import { parseDescription, parseTags } from '../../../core/domain/task-fields';
+
+export function validateTaskDraft(
+  fields: DraftFields,
+  malformedDate = false,
+): { valid: true; draft: TaskDraft } | { valid: false; invalid: DraftField[] } {
+  const title = parseTaskTitle(fields.title);
+  const priority = priorities.find((choice) => choice === fields.priority);
+  const dueDate = isLocalDate(fields.dueDate) ? fields.dueDate : null;
+  const expectedSessions = parseExpectedSessions(fields.expectedSessions);
+  const description = parseDescription(fields.description ?? '');
+  const tags = parseTags(fields.tags ?? '');
   const invalid: DraftField[] = [];
+  if (description === undefined) invalid.push('description');
+  if (tags === undefined) invalid.push('tags');
 
   if (!title) invalid.push('title');
   if (!priority) invalid.push('priority');
   if (malformedDate || (fields.dueDate !== '' && dueDate === null))
     invalid.push('dueDate');
-  if (
-    expectedSessions !== null &&
-    (!Number.isSafeInteger(expectedSessions) || expectedSessions <= 0)
-  )
-    invalid.push('expectedSessions');
+  if (expectedSessions === undefined) invalid.push('expectedSessions');
 
-  if (invalid.length || !priority) return { valid: false, invalid };
-  return { valid: true, draft: { title, priority, dueDate, expectedSessions } };
+  if (invalid.length || !title || !priority || expectedSessions === undefined)
+    return { valid: false, invalid };
+  if (description === undefined || tags === undefined)
+    return { valid: false, invalid };
+  return {
+    valid: true,
+    draft: {
+      title,
+      priority,
+      dueDate,
+      expectedSessions,
+      ...(fields.description === undefined ? {} : { description }),
+      ...(fields.tags === undefined ? {} : { tags }),
+    },
+  };
 }

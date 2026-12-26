@@ -82,7 +82,9 @@ export class DialogComponent {
       () => {
         if (this.panel().nativeElement.open) return;
         const target =
-          trigger?.isConnected && !trigger.matches(':disabled')
+          trigger?.isConnected &&
+          !trigger.matches(':disabled') &&
+          trigger.getClientRects().length
             ? trigger
             : fallback;
         target?.focus();

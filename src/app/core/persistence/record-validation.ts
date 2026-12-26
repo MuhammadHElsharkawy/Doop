@@ -1,16 +1,31 @@
 import { isIsoInstant, isLocalDate } from '../clock/local-date';
+import { descriptionLimit, validTaskTags } from '../domain/task-fields';
 import {
   appearances,
   languages,
   themes,
   type Preferences,
-} from '../preferences/preferences.service';
+} from '../preferences/preferences.contract';
 import { weekdays, type WorkspaceRecords } from '../domain/workspace-records';
 
 type Guard<T> = (value: unknown) => value is T;
 
 export class InvalidRecordError extends Error {}
+
 export class InvalidActiveSessionError extends InvalidRecordError {}
+
+export function isTaskView(value: unknown): value is WorkspaceRecords['tasks'] {
+  if (!isObject(value)) return false;
+  const { description, tags, ...base } = value;
+  return (
+    recordValidators.tasks(base) &&
+    (description == null ||
+      (typeof description === 'string' &&
+        description.length > 0 &&
+        description.length <= descriptionLimit)) &&
+    (tags === undefined || validTaskTags(tags))
+  );
+}
 
 export function object<T>(
   shape: { [K in keyof T]: Guard<T[K]> },

@@ -1,0 +1,162 @@
+<dialog
+  #dialog
+  autofocus
+  aria-labelledby="habit-log-heading"
+  aria-describedby="habit-log-date"
+  [class.editing]="editing()"
+  (cancel)="close($event)"
+  (close)="dismissed.emit(dialog.returnValue === 'saved')"
+>
+  @if (target(); as goal) {
+    @let unit = goal.unit.label;
+    <header>
+      <h2 id="habit-log-heading">
+        @if (editing()) {
+          {{ text().editTotal }}
+        } @else {
+          <bdi>{{ row().habit.name }}</bdi>
+        }
+      </h2>
+      <p id="habit-log-date">
+        @if (editing()) {
+          <bdi>{{ row().habit.name }}</bdi> ·
+        }
+        <time [attr.datetime]="date()">{{ day() }}</time>
+      </p>
+      @if (!editing()) {
+        <button
+          class="dismiss"
+          type="button"
+          [attr.aria-label]="locale.text().close"
+          [disabled]="saving()"
+          (click)="close()"
+        >
+          <app-icon name="close" />
+        </button>
+      }
+    </header>
+    <form (submit)="save($event, field.value)" [attr.aria-busy]="saving()">
+      @if (!editing()) {
+        <div class="measurement">
+          <span class="indicator" aria-hidden="true">
+            @if (reached()) {
+              <app-icon name="tracking-check" />
+            } @else {
+              <svg viewBox="0 0 24 24" fill="none">
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+                @if (total()) {
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    pathLength="1"
+                    [attr.stroke-dasharray]="total() / goal.value + ' 1'"
+                    transform="rotate(-90 12 12)"
+                    stroke-linecap="round"
+                    stroke-width="3.25"
+                    stroke="var(--habit-progress)"
+                  />
+                }
+              </svg>
+            }
+          </span>
+          <strong
+            ><bdi dir="ltr">{{ number(total()) }}/{{ number(goal.value) }}</bdi>
+            &ngsp;<bdi>{{ unit }}</bdi></strong
+          >
+          @if (reached()) {
+            <span class="reached">{{ copy().reached }}</span>
+          }
+        </div>
+        <div class="shortcuts">
+          @if (reached()) {
+            <p>{{ copy().more.replace('{unit}', unit) }}</p>
+          } @else {
+            <p>{{ copy().quick }}</p>
+            <div class="choices" role="group" [attr.aria-label]="copy().quick">
+              @for (amount of quick(); track amount) {
+                <button
+                  type="button"
+                  [disabled]="saving() || habits.busy() || !!draft().trim()"
+                  (click)="save($event, (amount / 1000).toString())"
+                >
+                  <bdi dir="ltr">+{{ number(amount) }}</bdi>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+      <label for="habit-log-amount">
+        @if (editing()) {
+          {{ copy().corrected }}
+        } @else {
+          {{ copy().add }} <bdi>{{ unit }}</bdi>
+        }
+      </label>
+      <span class="entry">
+        <input
+          #field
+          id="habit-log-amount"
+          inputmode="decimal"
+          autocomplete="off"
+          [placeholder]="text().amount"
+          [value]="editing() ? number(total()) : draft()"
+          [readOnly]="saving()"
+          [attr.aria-invalid]="!!error() && error() !== text().actionError"
+          [attr.aria-describedby]="
+            editing() ? 'habit-log-help habit-log-error' : 'habit-log-error'
+          "
+          (input)="error.set(''); !editing() && draft.set(field.value)"
+        />
+        @if (editing()) {
+          <bdi>{{ unit }}</bdi>
+        } @else {
+          <button
+            class="primary"
+            type="submit"
+            [disabled]="saving() || habits.busy()"
+          >
+            {{ copy().add }}
+          </button>
+        }
+      </span>
+      <p id="habit-log-error" role="alert">{{ error() }}</p>
+      @if (editing()) {
+        <p id="habit-log-help">{{ copy().replace }}</p>
+        <div class="actions">
+          <button
+            type="button"
+            [disabled]="saving()"
+            (click)="switchView(false)"
+          >
+            {{ text().cancel }}
+          </button>
+          <button
+            class="primary"
+            type="submit"
+            [disabled]="saving() || habits.busy()"
+          >
+            {{ copy().update }}
+          </button>
+        </div>
+      } @else {
+        <button
+          #editButton
+          class="edit"
+          type="button"
+          [disabled]="saving()"
+          (click)="switchView(true)"
+        >
+          {{ text().editTotal }}
+        </button>
+      }
+    </form>
+  }
+</dialog>

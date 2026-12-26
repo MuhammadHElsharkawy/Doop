@@ -1,5 +1,13 @@
 export const settingsMessages = {
   en: {
+    restoreDisabled:
+      'Backup validated. Restoring a backup is currently unavailable.',
+    clearUnconfirmed: 'The earlier clear operation could not be confirmed.',
+    clearConfirmed: 'The earlier clear operation was confirmed.',
+    weekStarts: 'Week starts',
+    saturday: 'Saturday',
+    sunday: 'Sunday',
+    monday: 'Monday',
     focus: 'Focus and Pomodoro',
     sound: 'Sound',
     shortcuts: 'Keyboard shortcuts',
@@ -62,16 +70,26 @@ export const settingsMessages = {
     'too-large': 'Choose a backup file no larger than 64 MiB.',
     'resource-limit':
       'This file exceeds the safe complexity limit for browser restores.',
-    exportedLarge:
-      'Backup download started. This file exceeds the 64 MiB browser restore limit.',
+    exportIncompatible:
+      'This workspace exceeds the supported size or complexity for a restorable backup. No download was started.',
     exportLimit: 'This browser ran out of resources while creating the backup.',
     'invalid-json': 'This file does not contain valid JSON.',
     'unsupported-version': 'This backup version is unsupported.',
     'invalid-data': 'This backup contains invalid or inconsistent data.',
+    'invalid-references':
+      'This backup contains missing or overlapping habit schedules.',
     changeError:
       'The workspace change couldn’t be completed. Check storage and try again.',
   },
   ar: {
+    restoreDisabled:
+      'تم التحقق من النسخة الاحتياطية. استعادة النسخة غير متاحة حاليًا.',
+    clearUnconfirmed: 'تعذّر تأكيد عملية مسح البيانات السابقة.',
+    clearConfirmed: 'تم تأكيد عملية مسح البيانات السابقة.',
+    weekStarts: 'بداية الأسبوع',
+    saturday: 'السبت',
+    sunday: 'الأحد',
+    monday: 'الاثنين',
     focus: 'التركيز وبومودورو',
     sound: 'الصوت',
     shortcuts: 'اختصارات لوحة المفاتيح',
@@ -133,13 +151,15 @@ export const settingsMessages = {
     readError: 'تعذّرت قراءة ملف النسخة الاحتياطية.',
     'too-large': 'اختر ملف نسخة احتياطية حجمه ٦٤ ميبيبايت أو أقل.',
     'resource-limit': 'يتجاوز هذا الملف حد التعقيد الآمن للاستعادة في المتصفح.',
-    exportedLarge:
-      'بدأ تنزيل النسخة الاحتياطية. يتجاوز الملف حد الاستعادة في المتصفح البالغ ٦٤ ميبيبايت.',
+    exportIncompatible:
+      'تتجاوز مساحة العمل حد الحجم أو التعقيد المدعوم لاستعادة النسخة الاحتياطية. لم يبدأ التنزيل.',
     exportLimit: 'نفدت موارد المتصفح أثناء إنشاء النسخة الاحتياطية.',
     'invalid-json': 'هذا الملف لا يحتوي على بيانات JSON صالحة.',
     'unsupported-version': 'إصدار هذه النسخة الاحتياطية غير مدعوم.',
     'invalid-data':
       'تحتوي هذه النسخة الاحتياطية على بيانات غير صالحة أو غير متسقة.',
+    'invalid-references':
+      'تحتوي هذه النسخة الاحتياطية على جداول عادات مفقودة أو متداخلة.',
     changeError: 'تعذّر إتمام تغيير مساحة العمل. تحقّق من التخزين وحاول مجددًا.',
   },
 } as const;

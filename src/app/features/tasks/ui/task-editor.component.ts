@@ -1,3 +1,4 @@
+import { injectTaskText } from './task-messages';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -19,10 +20,10 @@ import { TaskFormComponent } from './task-form.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-dialog
-      [heading]="task() ? locale.tasks().editTask : locale.tasks().addTask"
+      [heading]="task() ? text().editTask : text().addTask"
       [closeLabel]="locale.text().close"
       [busy]="saving()"
-      [fullHeightSheet]="true"
+      [fullHeightSheet]="!!task()"
       (closed)="opened.set(false)"
     >
       @if (opened()) {
@@ -40,6 +41,7 @@ import { TaskFormComponent } from './task-form.component';
 export class TaskEditorComponent {
   readonly saved = output<void>();
   protected readonly locale = inject(LocalizationService);
+  protected readonly text = injectTaskText();
   protected readonly opened = signal(false);
   protected readonly task = signal<Task | null>(null);
   protected readonly saving = signal(false);
@@ -47,9 +49,11 @@ export class TaskEditorComponent {
   private readonly tasks = inject(TasksService);
   private readonly dialog = viewChild.required(DialogComponent);
   private newId?: string;
+  private generation: number | null = null;
 
   open(trigger: HTMLElement, task: Task | null = null): void {
     this.task.set(task);
+    this.generation = this.tasks.generationFor(task);
     this.failed.set(false);
     this.newId = undefined;
     this.opened.set(true);
@@ -66,8 +70,13 @@ export class TaskEditorComponent {
     this.failed.set(false);
     try {
       const task = this.task();
-      if (task) await this.tasks.edit(task.id, draft);
-      else await this.tasks.create(draft, (this.newId ??= this.tasks.newId()));
+      if (task) await this.tasks.edit(task, draft, this.generation);
+      else
+        await this.tasks.create(
+          draft,
+          (this.newId ??= this.tasks.newId()),
+          this.generation,
+        );
       this.close();
       this.saved.emit();
     } catch {

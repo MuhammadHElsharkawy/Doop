@@ -1,90 +1,241 @@
-<section aria-labelledby="today-habits">
-  <div class="task-section-heading" [class.sr-only]="!overview()">
-    <h2 id="today-habits" tabindex="-1">{{ text().today }}</h2>
-    @if (overview()) {
-      <a class="task-button" routerLink="/habits">{{ text().viewAll }}</a>
-    }
-  </div>
-  <app-habit-load-state>
-    @if (feedback() === 'actionError') {
-      <p class="notice task-error mb-3" role="alert">
-        {{ text().actionError }}
-      </p>
-    }
-    @if (feedback(); as result) {
-      @if (result !== 'actionError') {
-        <p class="sr-only" role="status">{{ text()[result] }}</p>
+@if (overview()) {
+  <section class="overview-habits" aria-labelledby="today-habits">
+    <div class="overview-habits-heading" [class.is-empty]="!rows().length">
+      <h2 id="today-habits" tabindex="-1">{{ text().today }}</h2>
+    </div>
+    <div
+      class="overview-habits-scroll"
+      [attr.tabindex]="rows().length ? 0 : null"
+      role="group"
+      [attr.aria-label]="text().today"
+    >
+      <app-habit-load-state>
+        @if (feedback() === 'actionError') {
+          <p class="notice task-error" role="alert">{{ text().actionError }}</p>
+        } @else if (feedback(); as result) {
+          <p class="sr-only" role="status">{{ text()[result] }}</p>
+        }
+        @if (rows().length) {
+          <ul role="list">
+            @for (item of rows(); track item.habit.id) {
+              <li class="overview-habit">
+                <app-icon
+                  class="overview-habit-icon"
+                  [name]="overviewIcon(item.habit.id)"
+                />
+                @if (item.rule?.target) {
+                  <app-habit-progress
+                    class="overview-measurable"
+                    [row]="item"
+                    [date]="date()"
+                    [compact]="true"
+                  />
+                } @else {
+                  <div class="overview-habit-copy">
+                    <p class="habit-compact-name">
+                      <bdi>{{ item.habit.name }}</bdi>
+                    </p>
+                    @if (item.weekly) {
+                      <app-habit-progress
+                        [row]="item"
+                        [date]="date()"
+                        [readOnly]="true"
+                        [compact]="true"
+                      />
+                    } @else {
+                      <p class="habit-compact-context">
+                        {{
+                          item.completion ? text().done : text().overviewPending
+                        }}
+                      </p>
+                    }
+                  </div>
+                  <button
+                    #track
+                    type="button"
+                    class="habit-track"
+                    [class.is-complete]="item.done"
+                    [class.is-attained]="!item.done && weeklyAttained(item)"
+                    [attr.aria-pressed]="item.done"
+                    [attr.data-habit-id]="item.habit.id"
+                    [disabled]="habits.busy()"
+                    [attr.aria-label]="
+                      (item.completion ? text().undo : text().complete) +
+                      ' · ' +
+                      item.habit.name
+                    "
+                    (click)="toggle(item, track)"
+                  >
+                    <span class="habit-track-circle" aria-hidden="true">
+                      @if (item.done) {
+                        <app-icon name="tracking-check" />
+                      } @else if (weeklyAttained(item)) {
+                        <app-icon name="tracking-attained" />
+                      }
+                    </span>
+                    @if (!item.done && weeklyAttained(item)) {
+                      <span class="sr-only">{{ text().weeklyAchieved }}</span>
+                    }
+                  </button>
+                }
+              </li>
+            }
+          </ul>
+        } @else {
+          <ng-content select=".overview-empty" />
+        }
+      </app-habit-load-state>
+    </div>
+  </section>
+} @else {
+  <section aria-labelledby="today-habits">
+    <div class="task-section-heading sr-only">
+      <h2 id="today-habits" tabindex="-1">
+        {{ selected() === null ? text().today : text().selectedDay }}
+      </h2>
+    </div>
+    <app-habit-load-state>
+      @if (feedback() === 'actionError') {
+        <p class="notice task-error mb-3" role="alert">
+          {{ text().actionError }}
+        </p>
       }
-    }
-    @if (habits.scheduled().length) {
-      @if (!overview()) {
-        <div class="day-summary">
-          <span>{{ progress() }}</span><progress
-            [value]="completed()"
-            [max]="habits.scheduled().length"
-            [attr.aria-label]="progress()"
-          ></progress>
-        </div>
-      } @else {
-        <p class="mb-2 text-sm text-muted">{{ progress() }}</p>
+      @if (feedback(); as result) {
+        @if (result !== 'actionError') {
+          <p class="sr-only" role="status">{{ text()[result] }}</p>
+        }
       }
-      <ul
-        class="task-list"
-        [class.day-list]="!overview()"
-        [class.habit-scroll]="overview()"
-      >
-        @for (item of habits.scheduled(); track item.habit.id) {
-          @if (!overview()) {
-            <li>
-              <button
-                #check
-                type="button"
-                class="day-check"
-                [attr.aria-pressed]="!!item.completion"
-                [disabled]="habits.busy()"
-                [attr.aria-label]="
-                  (item.completion ? text().undo : text().complete) +
-                  ' · ' +
-                  item.habit.name
-                "
-                (click)="toggle(item.habit, item.completion, check)"
-              >
-                <span class="checkmark" aria-hidden="true">{{
-                  item.completion ? '✓' : ''
-                }}</span><span dir="auto">{{ item.habit.name }}</span>
-              </button>
-            </li>
-          } @else {
-            <li class="task-row">
-              <div class="min-w-0">
-                <p class="task-name" dir="auto">{{ item.habit.name }}</p>
-                <p class="task-details">
-                  {{ item.completion ? text().done : text().pending }}
-                </p>
-              </div>
-              <button
-                #trigger
-                class="task-button"
-                [class.task-primary]="!item.completion"
-                type="button"
-                [disabled]="habits.busy()"
-                [attr.aria-label]="
-                  (item.completion ? text().undo : text().complete) +
-                  ' · ' +
-                  item.habit.name
-                "
-                (click)="toggle(item.habit, item.completion, trigger)"
-              >
-                {{ item.completion ? text().undo : text().complete }}
-              </button>
-            </li>
+      @if (future()) {
+        <p class="notice text-muted">{{ text().futureLogging }}</p>
+      }
+      @if (rows().length) {
+        @if (!future()) {
+          <div class="day-summary">
+            <span>{{ progress() }}</span><progress
+              [value]="completed()"
+              [max]="rows().length"
+              [attr.aria-label]="progress()"
+            ></progress>
+          </div>
+        }
+        @for (group of groups(); track group.key) {
+          @if (group.rows.length) {
+            @if (!overview() && !future()) {
+              <h3 class="day-group">
+                {{ group.key === 'done' ? text().done : text().incomplete }}
+              </h3>
+            }
+            <ul class="task-list day-list">
+              @for (
+                item of group.rows;
+                track item.habit.id;
+                let index = $index
+              ) {
+                @let previous = group.rows[index - 1];
+                @let next = group.rows[index + 1];
+                <ng-template #reorder>
+                  @if (!overview() && !future()) {
+                    @if (previous || next) {
+                      <div class="flex flex-wrap gap-2 px-2 pb-2">
+                        @if (previous) {
+                          <button
+                            class="task-button"
+                            type="button"
+                            [disabled]="habits.busy()"
+                            [attr.aria-label]="
+                              text().moveUp + ' · ' + item.habit.name
+                            "
+                            (click)="move(item, previous)"
+                          >
+                            {{ text().moveUp }}
+                          </button>
+                        }
+                        @if (next) {
+                          <button
+                            class="task-button"
+                            type="button"
+                            [disabled]="habits.busy()"
+                            [attr.aria-label]="
+                              text().moveDown + ' · ' + item.habit.name
+                            "
+                            (click)="move(item, next)"
+                          >
+                            {{ text().moveDown }}
+                          </button>
+                        }
+                      </div>
+                    }
+                  }
+                </ng-template>
+                @if (item.rule?.target) {
+                  <li class="task-row">
+                    <span class="task-name" dir="auto"
+                      ><app-icon [name]="icon(item.habit.id)" />
+                      {{ item.habit.name }}
+                      @if (item.done) {
+                        <span
+                          class="checkmark solid-check"
+                          [attr.aria-label]="text().done"
+                          >✓</span
+                        >
+                      }
+                    </span>
+                    <app-habit-progress
+                      [row]="item"
+                      [date]="date()"
+                      [readOnly]="future()"
+                    />
+                    <ng-container [ngTemplateOutlet]="reorder" />
+                  </li>
+                } @else {
+                  <li>
+                    @if (future()) {
+                      <span class="day-check" dir="auto">{{
+                        item.habit.name
+                      }}</span>
+                    } @else {
+                      <button
+                        #check
+                        type="button"
+                        class="day-check"
+                        [attr.aria-pressed]="!!item.completion"
+                        [attr.data-habit-id]="item.habit.id"
+                        [disabled]="habits.busy() || future()"
+                        [attr.aria-label]="
+                          (item.completion ? text().undo : text().complete) +
+                          ' · ' +
+                          item.habit.name
+                        "
+                        (click)="toggle(item, check)"
+                      >
+                        <app-icon [name]="icon(item.habit.id)" /><span
+                          dir="auto"
+                          >{{ item.habit.name }}</span
+                        >
+                        <span class="checkmark" aria-hidden="true">{{
+                          item.completion ? '✓' : ''
+                        }}</span>
+                      </button>
+                    }
+                    @if (item.weekly) {
+                      <app-habit-progress
+                        [row]="item"
+                        [date]="date()"
+                        [readOnly]="true"
+                      />
+                    }
+                    <ng-container [ngTemplateOutlet]="reorder" />
+                  </li>
+                }
+              }
+            </ul>
           }
         }
-      </ul>
-    } @else {
-      <p class="notice text-muted">
-        {{ overview() ? text().noToday : text().emptyDay }}
-      </p>
-    }
-  </app-habit-load-state>
-</section>
+      } @else if (!future()) {
+        <p class="text-sm text-muted notice">
+          {{ selected() === null ? text().emptyDay : text().emptySelected }}
+        </p>
+      }
+    </app-habit-load-state>
+  </section>
+}

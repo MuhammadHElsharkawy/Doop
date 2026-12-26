@@ -105,7 +105,150 @@
       </div>
     </div>
   </fieldset>
-  @if (saving()) {
+  <fieldset class="mt-5" [disabled]="!goals.goals() || goalSaving()">
+    <legend class="mb-2 font-semibold">{{ text().goal }}</legend>
+    <label class="flex min-h-11 items-center gap-2">
+      <input
+        type="checkbox"
+        #goalEnabled
+        [checked]="goalValues().enabled"
+        (change)="
+          saveGoal({
+            enabled: goalEnabled.checked,
+            targetMinutes: goalMinutes.valueAsNumber,
+          })
+        "
+      />
+      {{
+        locale.language() === 'ar'
+          ? 'تفعيل هدف التركيز'
+          : 'Enable daily focus goal'
+      }}
+    </label>
+    <div class="task-field">
+      <label for="settings-goal-minutes">{{
+        locale.language() === 'ar' ? 'المدة بالدقائق' : 'Daily goal in minutes'
+      }}</label>
+      <input
+        #goalMinutes
+        id="settings-goal-minutes"
+        type="number"
+        min="15"
+        max="720"
+        step="15"
+        [value]="goalValues().targetMinutes"
+        [attr.aria-invalid]="goalInvalid()"
+        (change)="
+          saveGoal({
+            enabled: goalEnabled.checked,
+            targetMinutes: goalMinutes.valueAsNumber,
+          })
+        "
+      />
+    </div>
+  </fieldset>
+  @if (goalInvalid()) {
+    <p class="mt-2 task-error" role="alert">
+      {{
+        locale.language() === 'ar'
+          ? 'أدخل ١٥ إلى ٧٢٠ دقيقة بزيادة ١٥ دقيقة.'
+          : 'Enter 15 to 720 minutes in steps of 15.'
+      }}
+    </p>
+  } @else if (goalDraft() && !goalSaving()) {
+    <p class="mt-2 task-error" role="alert">{{ text().saveError }}</p>
+    <button type="button" class="task-button" (click)="saveGoal(goalDraft())">
+      {{ text().retry }}
+    </button>
+  } @else if (goals.error()) {
+    <p class="mt-2 task-error" role="alert">{{ text().settingsUnavailable }}</p>
+    <button type="button" class="task-button" (click)="goals.refresh()">
+      {{ text().retry }}
+    </button>
+  }
+  <fieldset class="mt-5" [disabled]="cueSaving()">
+    <legend class="mb-2 font-semibold">{{ cueText().cuesTitle }}</legend>
+    <div class="grid gap-3 sm:grid-cols-2">
+      @for (kind of ['focus', 'break']; track kind) {
+        @let focus = kind === 'focus';
+        <div class="task-field">
+          <label class="flex min-h-11 items-center gap-2">
+            <input
+              #notify
+              type="checkbox"
+              [checked]="
+                focus ? cueValues().focusEnabled : cueValues().breakEnabled
+              "
+              (change)="toggleCue(focus ? 'focus' : 'break', notify.checked)"
+            />
+            {{
+              focus ? cueText().focusNotification : cueText().breakNotification
+            }}
+          </label>
+          <label [for]="'settings-cue-' + kind">{{
+            focus ? cueText().focusSound : cueText().breakSound
+          }}</label>
+          @let selectedCue =
+            focus ? cueValues().focusSound : cueValues().breakSound;
+          <select
+            #cue
+            [id]="'settings-cue-' + kind"
+            (change)="changeCue(focus ? 'focus' : 'break', cue.value)"
+          >
+            <option value="" [selected]="selectedCue === null">
+              {{ cueText().silent }}
+            </option>
+            @for (sound of cueOptions; track sound.value) {
+              <option
+                [value]="sound.value"
+                [selected]="selectedCue === sound.value"
+              >
+                {{ cueText()[sound.label] }}
+              </option>
+            }
+          </select>
+        </div>
+      }
+      <div class="task-field">
+        <label for="settings-cue-volume">{{ cueText().cueVolume }}</label>
+        <input
+          #cueVolume
+          id="settings-cue-volume"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="cueValues().volume"
+          (change)="changeCueVolume(cueVolume.valueAsNumber)"
+        />
+      </div>
+    </div>
+    @let permission = cueService.notificationStatus();
+    <p class="mt-2 text-sm text-muted">
+      {{ cueText().notificationPermission[permission] }}
+    </p>
+    @if (permission === 'default') {
+      <button
+        type="button"
+        class="task-button"
+        (click)="cueService.requestPermission()"
+      >
+        {{ cueText().allowNotifications }}
+      </button>
+    }
+    @if (!cueService.audioAvailable || cueService.audioFailed()) {
+      <p class="mt-2 text-sm text-muted">{{ cueText().cueAudioUnavailable }}</p>
+    }
+  </fieldset>
+  @if (cueDraft() && !cueSaving()) {
+    <p class="mt-2 task-error" role="alert">{{ text().saveError }}</p>
+    <button type="button" class="task-button" (click)="saveCues(cueDraft())">
+      {{ text().retry }}
+    </button>
+  }
+  @if (pending()?.weekStartsOn !== undefined) {
+    <!-- Week-start feedback appears next to its control in General Settings. -->
+  } @else if (saving()) {
     <p class="mt-2 text-sm text-muted" role="status">{{ text().saving }}</p>
   } @else if (pending()) {
     <p class="mt-2 task-error" role="alert">{{ text().saveError }}</p>

@@ -1,29 +1,134 @@
+.report-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.3rem;
+  margin-block-start: 1rem;
+}
+.report-periods label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  padding-inline: 0.55rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.report-periods input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.report-periods label:has(:checked) {
+  color: var(--accent);
+  font-weight: 700;
+}
+.report-periods input:checked + span {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.375em;
+}
+.report-periods label:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.report-navigation .task-button {
+  border-color: transparent;
+  background: transparent;
+}
+.report-details {
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (min-width: 64rem) {
   .report-details {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: clamp(1.25rem, 3vw, 2.875rem);
   }
+  .report-details .focus-details {
+    grid-column: 1 / -1;
+  }
+}
+.report-details > section,
+.goal-details {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 0.75rem;
+}
+.report-details h2,
+.goal-details h2 {
+  font: var(--display-weight) var(--section-title-size) / var(--display-leading)
+    var(--font-display);
 }
 .report-summary {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.report-summary dd {
+  font: var(--display-weight) clamp(2rem, 3vw, 2.75rem) / var(--display-leading)
+    var(--font-display);
+  overflow-wrap: anywhere;
+}
+.report-summary:lang(ar) dd {
+  font: 700 clamp(1.5rem, 2vw, 2.25rem) / 1.4 var(--font-body);
+}
+.report-summary div:first-child {
+  padding-inline-start: 0;
+}
+.report-summary .metric-change {
+  margin-block-start: 0.35rem;
+  font: 650 0.8rem / var(--body-leading) var(--font-body);
+  color: var(--success);
+}
+.metric-change.loss {
+  color: var(--danger);
+}
+.report-summary dt app-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  color: var(--metric-icon);
 }
 @media (max-width: 36rem) {
   .report-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 0.75rem;
   }
+  .report-summary div {
+    padding-inline: 0;
+    border-inline-start: 0;
+  }
+  .report-summary div:nth-child(even) {
+    padding-inline-start: 0.75rem;
+  }
+  .report-summary dt app-icon {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+  }
   .report-summary div:nth-child(3) {
     border-inline-start: 0;
   }
+  .report-summary div:nth-child(n + 3) {
+    border-block-start: 1px solid var(--border);
+    padding-block-start: 0.75rem;
+  }
 }
-.report-details dl > div {
+.report-details dl > div,
+.goal-results > div {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 0.5rem;
   margin-block-start: 0.55rem;
 }
-.report-details dd {
+.report-details dd,
+.goal-results dd {
   text-align: end;
+}
+.report-details dt,
+.report-details dd,
+.goal-results dt,
+.goal-results dd {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 .trend {
   inline-size: 100%;
@@ -38,12 +143,44 @@
   overflow-wrap: anywhere;
   border-block-end: 1px solid var(--border);
 }
-.trend-bar {
-  display: block;
-  block-size: 0.25rem;
-  border-radius: var(--radius-control);
+.chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+.chart-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 0.875rem;
+  text-align: end;
+}
+.chart-columns {
+  display: flex;
+  align-items: end;
+  gap: clamp(1px, 0.45vw, 6px);
+  block-size: 8rem;
+  border-block: 1px solid var(--border);
+}
+.chart-point {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  max-inline-size: 2.75rem;
   background: var(--accent);
-  margin-block-start: 0.2rem;
+  border-start-start-radius: 0.2rem;
+  border-start-end-radius: 0.2rem;
+}
+.chart-point.chart-zero,
+.chart-point.chart-missing {
+  background: transparent;
+  border-radius: 0;
+}
+.chart-point.chart-zero {
+  border-block-end: 2px solid var(--accent);
+}
+.chart-point.chart-missing {
+  border-block-end: 2px dashed var(--muted);
 }
 
 @media (max-width: 36rem) {
@@ -51,6 +188,6 @@
     font-size: 0.875rem;
   }
   .trend th:first-child {
-    inline-size: 33%;
+    inline-size: 24%;
   }
 }

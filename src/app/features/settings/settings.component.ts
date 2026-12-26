@@ -9,7 +9,6 @@ import {
   PreferencesService,
   appearances,
   languages,
-  themes,
 } from '../../core/preferences/preferences.service';
 import { DataManagementComponent } from './data-management.component';
 import { settingsMessages } from './settings-messages';
@@ -30,6 +29,5 @@ export class SettingsComponent {
   );
   protected readonly preferences = inject(PreferencesService);
   protected readonly appearances = appearances;
-  protected readonly themes = themes;
   protected readonly languages = languages;
 }

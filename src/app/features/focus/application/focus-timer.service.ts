@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import type {
   ActiveSession,
+  FocusSession,
   WorkspaceSettings,
 } from '../../../core/domain/workspace-records';
 import { createRecordId } from '../../../core/domain/record-id';
@@ -22,8 +23,11 @@ import {
 import {
   sameFocusRevision,
   UnavailableFocusTaskError,
+  type FocusCuePreferences,
 } from '../../../core/persistence/workspace.repository';
+import { defaultFocusCues, FocusCuesService } from './focus-cues.service';
 import {
+  pendingBreakKind,
   clockDisagrees,
   elapsedSinceResume,
   elapsedActiveMs,
@@ -39,12 +43,20 @@ import {
 } from '../domain/focus-timer';
 import { defaultFocusSettings } from '../domain/focus-settings';
 
+interface FocusWitness {
+  request: string;
+  session: string;
+  revision: string;
+  generation: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class FocusTimerService {
   private readonly persistence = inject(PersistenceService);
   private readonly repository = this.persistence.repositories;
   private readonly history = inject(FocusHistoryService);
   private readonly document = inject(DOCUMENT);
+  private readonly signals = inject(FocusCuesService);
   private readonly snapshot = signal<Awaited<
     ReturnType<typeof this.repository.focusSnapshot>
   > | null>(null);
@@ -57,10 +69,19 @@ export class FocusTimerService {
   private readonly conflict = signal(false);
   private readonly replacementConflict = signal(false);
   private readonly unavailableTask = signal(false);
+  private readonly outcome = signal<
+    'completed' | 'partial' | 'stopwatch' | null
+  >(null);
+  readonly lastOutcome = this.outcome.asReadonly();
+  readonly queuedTask = computed(() => this.snapshot()?.queuedTask ?? '');
+  readonly cues = computed(() => this.snapshot()?.cues ?? defaultFocusCues);
   private readonly failedAction = signal<TimerCommand['type'] | null>(null);
   private anchor?: RunningAnchor;
   private observedAt?: number;
-  private confirmRecoveryAfter?: number;
+  private lastSample?: ClockSample;
+  private unverifiedRevision?: string;
+  private readonly witnessed = signal(false);
+  private witnessRequest?: { id: string; at: number };
   private reading?: Promise<void>;
   private writeGeneration = 0;
   private syncQueued = false;
@@ -68,7 +89,7 @@ export class FocusTimerService {
   private readonly channel =
     typeof BroadcastChannel === 'undefined'
       ? undefined
-      : new BroadcastChannel('doop-focus-commits');
+      : this.persistence.workspaceChannel('focus');
 
   readonly busy = this.working.asReadonly();
   readonly ready = computed(
@@ -82,11 +103,28 @@ export class FocusTimerService {
   readonly workspaceChanged = this.replacementConflict.asReadonly();
   readonly taskUnavailable = this.unavailableTask.asReadonly();
   readonly active = computed(() => this.snapshot()?.active);
+  readonly uncertain = computed(
+    () => this.active()?.status === 'running' && !this.witnessed(),
+  );
+  readonly canSaveVerified = computed(() => {
+    const active = this.active();
+    if (!active || this.onBreak()) return false;
+    const verified = elapsedActiveMs(
+      active,
+      active.timing?.elapsedAtAnchorMs ?? 0,
+    );
+    return verified >= (active.type === 'stopwatch' ? 60_000 : 1);
+  });
   readonly settings = computed(
     () => this.snapshot()?.settings ?? defaultFocusSettings,
   );
   readonly pendingBreak = computed(() =>
-    this.active() ? null : (this.snapshot()?.cycle?.pendingBreak ?? null),
+    this.active()
+      ? null
+      : pendingBreakKind(this.snapshot()?.cycle, this.settings()),
+  );
+  readonly completedPomodoros = computed(
+    () => this.snapshot()?.cycle?.completedFocusSessions ?? 0,
   );
   readonly onBreak = computed(() => {
     const type = this.active()?.type;
@@ -122,10 +160,7 @@ export class FocusTimerService {
       if (this.document.visibilityState === 'visible') void this.sync();
     };
     if (this.channel)
-      this.channel.onmessage = (event: MessageEvent<unknown>) => {
-        if (event.data === 'check-clock') this.tick(this.sample(), true);
-        else if (event.data === 'changed') void this.sync();
-      };
+      this.channel.onmessage = ({ data }) => this.receiveWitness(data);
     this.document.addEventListener('visibilitychange', visible);
     this.document.defaultView?.addEventListener('pageshow', visible);
     this.document.defaultView?.addEventListener('focus', visible);
@@ -162,13 +197,10 @@ export class FocusTimerService {
   }
 
   activate(mode: 'timer' | 'stopwatch', taskId = ''): void {
-    if (
-      this.busy() ||
-      this.hasError() ||
-      !this.ready() ||
-      this.confirmRecoveryAfter !== undefined
-    )
+    if (this.busy() || this.hasError() || !this.ready() || this.uncertain())
       return;
+    if (this.cues().focusSound || this.cues().breakSound)
+      void this.signals.unlockAudio();
     const active = this.snapshot()?.active;
     if (this.phase() === 'idle' || this.phase() === 'completed')
       this.command(
@@ -193,18 +225,50 @@ export class FocusTimerService {
       );
   }
 
-  act(type: 'extend' | 'skip-break'): void {
-    if (
-      this.busy() ||
-      this.hasError() ||
-      this.confirmRecoveryAfter !== undefined
-    )
-      return;
+  act(type: 'extend' | 'skip-break' | 'assign-task', taskId?: string) {
+    if (this.busy() || this.hasError() || this.uncertain()) return;
     const active = this.active();
-    void this.command(
-      { type, sessionId: active?.sessionId ?? createRecordId() },
+    return this.command(
+      { type, taskId, sessionId: active?.sessionId ?? createRecordId() },
       this.sample(),
     );
+  }
+
+  async queueTask(taskId: string) {
+    const state = this.snapshot();
+    if (!state || this.busy() || this.hasError() || !this.ready()) return;
+    const write = ++this.writeGeneration;
+    const queuedTask = taskId || null;
+    this.working.set(true);
+    this.unavailableTask.set(false);
+    try {
+      if (
+        (await this.repository.queueFocusTask(
+          queuedTask,
+          state.metadata.generation,
+        )) &&
+        write === this.writeGeneration
+      ) {
+        this.snapshot.update(
+          (current) => current && { ...current, queuedTask },
+        );
+        this.channel?.postMessage('changed');
+      }
+    } catch (error) {
+      if (write !== this.writeGeneration) return;
+      if (error instanceof UnavailableFocusTaskError)
+        this.unavailableTask.set(true);
+      else {
+        this.failedAction.set('assign-task');
+        this.failure.set(async () => {
+          this.failure.set(null);
+          await this.queueTask(taskId);
+        });
+      }
+    } finally {
+      this.working.set(false);
+      await this.sync();
+    }
   }
 
   async prepareStop() {
@@ -215,7 +279,7 @@ export class FocusTimerService {
       this.onBreak() ||
       this.busy() ||
       this.hasError() ||
-      this.confirmRecoveryAfter !== undefined
+      this.uncertain()
     )
       return;
     if (active.status === 'paused') return { active, resume: false };
@@ -233,6 +297,38 @@ export class FocusTimerService {
     return undefined;
   }
 
+  stopPomodoro() {
+    const active = this.active();
+    if (
+      active?.type !== 'timer' ||
+      this.busy() ||
+      this.hasError() ||
+      this.uncertain()
+    )
+      return;
+    return this.command(
+      { type: 'stop', sessionId: active.sessionId },
+      this.sample(),
+    );
+  }
+
+  saveVerified() {
+    const active = this.active();
+    if (
+      !active ||
+      !this.canSaveVerified() ||
+      !this.uncertain() ||
+      this.busy() ||
+      this.hasError()
+    )
+      return;
+    const now = this.sample();
+    return this.command(
+      { type: 'save-verified', sessionId: active.sessionId },
+      now,
+    );
+  }
+
   stopDecision(expected: ActiveSession, type: 'save' | 'discard' | 'resume') {
     const state = this.snapshot();
     if (!state || !this.ready() || this.busy() || this.hasError()) return;
@@ -243,11 +339,48 @@ export class FocusTimerService {
     );
   }
 
+  reviewTiming(): void {
+    this.witnessRequest = undefined;
+    void this.sync();
+  }
+
+  async discardUncertain(expected: ActiveSession): Promise<boolean> {
+    const state = this.snapshot();
+    if (
+      !state ||
+      !this.uncertain() ||
+      !this.ready() ||
+      this.busy() ||
+      this.hasError()
+    )
+      return false;
+    const result = await this.run(
+      { ...state, active: expected },
+      {
+        type: this.onBreak() ? 'skip-break' : 'discard',
+        sessionId: expected.sessionId,
+      },
+      this.input(this.sample()),
+    );
+    return result === 'committed';
+  }
+
+  settingsGeneration(): number | null {
+    return this.snapshot()?.metadata.generation ?? null;
+  }
+
   async configure(
     patch: Partial<Omit<WorkspaceSettings, 'id'>>,
+    workspaceGeneration = this.settingsGeneration(),
+    cues?: FocusCuePreferences,
   ): Promise<void> {
     const expected = this.snapshot();
-    if (this.busy() || !expected || !this.ready())
+    if (
+      this.busy() ||
+      !expected ||
+      !this.ready() ||
+      expected.metadata.generation !== workspaceGeneration
+    )
       throw new Error('Focus settings are not ready');
     const generation = ++this.writeGeneration;
     this.working.set(true);
@@ -257,14 +390,15 @@ export class FocusTimerService {
           ...(current ?? defaultFocusSettings),
           ...patch,
         }),
-        expected.metadata.generation,
+        workspaceGeneration,
+        cues,
       );
       if (generation !== this.writeGeneration)
         throw new Error('The workspace was replaced');
       const state = this.snapshot();
       if (state) this.adopt({ ...state, settings });
-      if ('dailyGoal' in patch) this.history.goalChanged();
       this.channel?.postMessage('changed');
+      if (cues) this.syncQueued = true;
     } finally {
       this.working.set(false);
       this.drainSync();
@@ -299,32 +433,20 @@ export class FocusTimerService {
     const sameRun =
       last?.status === 'running' &&
       active?.status === 'running' &&
-      last.sessionId === active.sessionId &&
-      last.resumedAt === active.resumedAt &&
-      last.accumulatedActiveMs === active.accumulatedActiveMs;
-    const reanchoredByPeer =
-      sameRun && !!active.timing && !sameFocusRevision(last, active);
-    if (!sameRun || committedAt || reanchoredByPeer) {
+      sameFocusRevision(last, active);
+    if (!sameRun || committedAt) {
       this.anchor =
-        active?.status === 'running'
-          ? recoveryAnchor(active, committedAt ?? now)
+        committedAt && active?.status === 'running'
+          ? recoveryAnchor(active, committedAt)
           : undefined;
       this.observedAt = undefined;
-      this.confirmRecoveryAfter = undefined;
-      if (
-        !committedAt &&
-        active?.plannedDurationMs != null &&
-        this.anchor &&
-        this.channel &&
-        remainingMs(active, this.anchor.elapsedMs) === 0
-      ) {
-        // Give an open peer a chance to checkpoint contrary monotonic evidence
-        // before this document commits based on its wall-clock-only estimate.
-        this.confirmRecoveryAfter = now.monotonic + 750;
-        this.channel.postMessage('check-clock');
-      }
+      this.lastSample = committedAt;
+      this.unverifiedRevision = undefined;
+      this.witnessRequest = undefined;
     }
     this.snapshot.set(state);
+    this.witnessed.set(!!this.anchor);
+    if (this.uncertain()) this.requestWitness(now.monotonic);
     if (active) this.updateDisplay(active, now);
     else
       this.remaining.set(
@@ -334,10 +456,93 @@ export class FocusTimerService {
       );
   }
 
+  private requestWitness(now: number): void {
+    if (
+      !this.channel ||
+      (this.witnessRequest && now - this.witnessRequest.at < 750)
+    )
+      return;
+    const request = { id: createRecordId(), at: now };
+    const evidence = this.witness(request.id);
+    if (!evidence) return;
+    this.witnessRequest = request;
+    this.channel.postMessage({ ...evidence, type: 'witness-request' });
+  }
+
+  private witness(request: string): FocusWitness | undefined {
+    const state = this.snapshot();
+    const active = state?.active;
+    if (!state || active?.status !== 'running' || !active.timing) return;
+    return {
+      request,
+      session: active.sessionId,
+      revision: active.timing.revision,
+      generation: state.metadata.generation,
+    };
+  }
+
+  private receiveWitness(data: unknown): void {
+    if (data === 'changed') {
+      void this.sync();
+      return;
+    }
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      !('request' in data) ||
+      typeof data.request !== 'string' ||
+      !('type' in data)
+    )
+      return;
+    const witness = this.witness(data.request);
+    if (
+      !witness ||
+      !('session' in data) ||
+      !('revision' in data) ||
+      !('generation' in data) ||
+      data.session !== witness.session ||
+      data.revision !== witness.revision ||
+      data.generation !== witness.generation
+    )
+      return;
+    const now = this.sample();
+    if (
+      data.type === 'witness-request' &&
+      this.snapshot()?.ownsTimer &&
+      this.anchor &&
+      this.ready() &&
+      !this.hasError()
+    ) {
+      this.tick(now);
+      if (!this.anchor) return;
+      this.channel?.postMessage({
+        ...witness,
+        type: 'witness-response',
+        elapsedMs: elapsedSinceResume(this.anchor, now.monotonic),
+      });
+    } else if (
+      data.type === 'witness-response' &&
+      this.uncertain() &&
+      this.unverifiedRevision !== witness.revision &&
+      this.witnessRequest?.id === witness.request &&
+      now.monotonic - this.witnessRequest.at <= 750 &&
+      'elapsedMs' in data &&
+      typeof data.elapsedMs === 'number' &&
+      Number.isSafeInteger(data.elapsedMs) &&
+      data.elapsedMs >= 0
+    ) {
+      this.anchor = { ...now, elapsedMs: data.elapsedMs };
+      this.lastSample = now;
+      this.witnessRequest = undefined;
+      this.witnessed.set(true);
+      this.tick(now);
+    }
+  }
+
   private updateDisplay(active: ActiveSession, now: ClockSample): void {
     const elapsed = this.anchor
       ? elapsedSinceResume(this.anchor, now.monotonic)
-      : 0;
+      : (active.timing?.elapsedAtAnchorMs ?? 0);
     this.remaining.set(
       active.type === 'stopwatch'
         ? elapsedActiveMs(active, elapsed)
@@ -345,23 +550,38 @@ export class FocusTimerService {
     );
   }
 
-  private tick(now: ClockSample, checkClock = false): void {
+  private tick(now: ClockSample): void {
     const active = this.snapshot()?.active;
     if (active?.status !== 'running' || !this.anchor || !this.ready()) return;
+    const lastSample = this.lastSample;
+    this.lastSample = now;
+    if (
+      !this.busy() &&
+      !this.hasError() &&
+      lastSample &&
+      Math.abs(
+        now.wall - lastSample.wall - (now.monotonic - lastSample.monotonic),
+      ) >= 1000 &&
+      (now.monotonic - lastSample.monotonic >= 60_000 ||
+        (this.observedAt === undefined &&
+          Math.abs(now.wall - lastSample.wall) >= 60_000))
+    ) {
+      this.unverifiedRevision = active.timing?.revision;
+      this.anchor = undefined;
+      this.witnessed.set(false);
+      this.updateDisplay(active, now);
+      return;
+    }
     this.updateDisplay(active, now);
     const expired = active.plannedDurationMs !== null && this.remaining() === 0;
-    if (!this.busy() && !this.hasError()) {
-      if (expired) {
-        if (
-          this.confirmRecoveryAfter === undefined ||
-          now.monotonic >= this.confirmRecoveryAfter
-        )
-          this.command({ type: 'recover', sessionId: active.sessionId }, now);
-      } else if (
+    if (this.snapshot()?.ownsTimer && !this.busy() && !this.hasError()) {
+      if (expired)
+        this.command({ type: 'recover', sessionId: active.sessionId }, now);
+      else if (
         clockDisagrees(this.anchor, now) ||
-        (checkClock &&
-          active.plannedDurationMs !== null &&
-          remainingMs(active, recoveryAnchor(active, now).elapsedMs) === 0)
+        elapsedSinceResume(this.anchor, now.monotonic) -
+          (active.timing?.elapsedAtAnchorMs ?? 0) >=
+          5000
       )
         this.command({ type: 'checkpoint', sessionId: active.sessionId }, now);
     }
@@ -407,8 +627,6 @@ export class FocusTimerService {
       if (generation !== this.writeGeneration) return;
       this.adopt(state);
       this.loadError.set(null);
-      if (previousError && this.history.goal() === 'error')
-        await this.history.refreshGoal();
     } catch (error) {
       if (generation !== this.writeGeneration) return;
       if (error instanceof InvalidRecordError) this.rejectSnapshot(error);
@@ -429,12 +647,14 @@ export class FocusTimerService {
     this.writeGeneration++;
     this.anchor = undefined;
     this.observedAt = undefined;
-    this.confirmRecoveryAfter = undefined;
+    this.witnessed.set(false);
+    this.witnessRequest = undefined;
     this.loadError.set(null);
     this.failure.set(null);
     this.failedAction.set(null);
     this.conflict.set(false);
     this.unavailableTask.set(false);
+    this.outcome.set(null);
     this.snapshot.set(null);
   }
 
@@ -454,11 +674,13 @@ export class FocusTimerService {
   private input(now: ClockSample): TimerInput {
     const elapsedMs = this.anchor
       ? elapsedSinceResume(this.anchor, now.monotonic)
-      : 0;
+      : (this.active()?.timing?.elapsedAtAnchorMs ?? 0);
     const observedCompletion =
-      this.document.visibilityState === 'visible' &&
-      this.observedAt !== undefined &&
-      now.monotonic - this.observedAt < 2000;
+      !!this.anchor &&
+      (!clockDisagrees(this.anchor, now) ||
+        (this.document.visibilityState === 'visible' &&
+          this.observedAt !== undefined &&
+          now.monotonic - this.observedAt < 2000));
     return {
       wall: now.wall,
       elapsedMs,
@@ -473,6 +695,7 @@ export class FocusTimerService {
     command: TimerCommand,
     input: TimerInput,
     at = this.sample(),
+    uncertainCompletion?: FocusSession,
   ): Promise<'committed' | 'conflict' | 'unchanged' | undefined> {
     if (this.busy()) return;
     const action = command.type;
@@ -480,16 +703,41 @@ export class FocusTimerService {
     this.working.set(true);
     this.conflict.set(false);
     this.replacementConflict.set(false);
-    if (action === 'start' || action === 'start-stopwatch')
+    if (
+      action === 'start' ||
+      action === 'start-stopwatch' ||
+      action === 'assign-task'
+    )
       this.unavailableTask.set(false);
+    let completion = uncertainCompletion;
     try {
+      if (
+        uncertainCompletion &&
+        (await this.repository.focusCompletionCommitted(
+          uncertainCompletion,
+          expected.metadata.generation,
+        ))
+      ) {
+        if (generation !== this.writeGeneration) return 'conflict';
+        this.outcome.set(this.savedOutcome(uncertainCompletion));
+        this.failure.set(null);
+        this.failedAction.set(null);
+        this.syncQueued = true;
+        void this.history.changed();
+        return 'committed';
+      }
+      let outcome: ReturnType<typeof this.outcome> = null;
       const state = await this.repository.updateFocus(
         expected,
-        (snapshot, task) =>
-          transitionTimer(snapshot.active, command, input, {
+        (snapshot, task) => {
+          const next = transitionTimer(snapshot.active, command, input, {
             ...snapshot,
             task,
-          }),
+          });
+          completion = next?.completion;
+          if (completion) outcome = this.savedOutcome(completion);
+          return next;
+        },
         action,
         command.taskId,
       );
@@ -504,8 +752,20 @@ export class FocusTimerService {
           action !== 'checkpoint',
       );
       if (committed) this.channel?.postMessage('changed');
-      if ('historyChanged' in state && state.historyChanged)
+      if (committed && 'cue' in state && state.cue && expected.active)
+        this.signals.deliver(
+          state.cue,
+          state.cues ?? defaultFocusCues,
+          expected.active.sessionId,
+        );
+      if ('historyChanged' in state && state.historyChanged) {
+        this.outcome.set(outcome);
         void this.history.changed();
+      } else if (
+        committed &&
+        (action === 'start' || action === 'start-stopwatch')
+      )
+        this.outcome.set(null);
       return state.result;
     } catch (error) {
       if (generation !== this.writeGeneration) return 'conflict';
@@ -519,6 +779,9 @@ export class FocusTimerService {
           // User transitions use the retry instant. Completion keeps its
           // original deadline and attribution.
           if (
+            !completion &&
+            action !== 'stop' &&
+            action !== 'save-verified' &&
             action !== 'checkpoint' &&
             action !== 'recover' &&
             sameFocusRevision(expected.active, this.snapshot()?.active)
@@ -528,7 +791,9 @@ export class FocusTimerService {
               () => undefined,
             );
           }
-          return this.run(expected, command, input, at).then(() => undefined);
+          return this.run(expected, command, input, at, completion).then(
+            () => undefined,
+          );
         });
       }
     } finally {
@@ -536,5 +801,9 @@ export class FocusTimerService {
       this.drainSync();
     }
     return undefined;
+  }
+
+  private savedOutcome(completion: FocusSession) {
+    return completion.type === 'stopwatch' ? 'stopwatch' : completion.status;
   }
 }

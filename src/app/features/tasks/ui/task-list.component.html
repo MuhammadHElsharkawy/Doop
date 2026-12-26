@@ -1,20 +1,59 @@
-<ul class="task-list" role="list">
+<ul class="record-list" role="list">
   @for (task of tasks(); track task.id) {
     <li class="task-row">
+      <button
+        #toggle
+        class="completion-target"
+        [class.is-complete]="task.status === 'completed'"
+        type="button"
+        [disabled]="busy()"
+        [attr.aria-label]="
+          (task.status === 'pending' ? text().complete : text().reopen) +
+          ' · ' +
+          task.title
+        "
+        (click)="toggleCompletion.emit({ task, trigger: toggle })"
+      >
+        <span aria-hidden="true">{{
+          task.status === 'completed' ? '✓' : ''
+        }}</span>
+      </button>
       <div class="min-w-0">
         @if (management()) {
           <h2 class="task-name">
-            <bdi>{{ task.title }}</bdi>
+            <a
+              class="task-title-link"
+              [routerLink]="['/tasks', task.id]"
+              scroll="manual"
+              (click)="requestDetails($event, task.id)"
+              [state]="{ fromTaskList: true }"
+              [attr.data-task-id]="task.id"
+              ><bdi>{{ task.title }}</bdi></a
+            >
           </h2>
         } @else {
           <h3 class="task-name">
-            <bdi>{{ task.title }}</bdi>
+            <a
+              class="task-title-link"
+              [routerLink]="['/tasks', task.id]"
+              (click)="requestDetails($event, task.id)"
+              [state]="{ fromOverview: true }"
+              [attr.data-task-id]="task.id"
+              ><bdi>{{ task.title }}</bdi></a
+            >
           </h3>
         }
         <div class="task-details">
-          <span class="task-priority"
+          <span class="task-priority" [attr.data-priority]="task.priority"
             >{{ text().priority }} · {{ text()[task.priority] }}</span
           >
+          @if (management()) {
+            @for (tag of task.tags ?? []; track tag) {
+              <span
+                ><bdi>{{ tag }}</bdi></span
+              >
+            }
+          }
           @if (task.dueDate; as date) {
             <span
               >{{ text().dueDate }} ·
@@ -34,44 +73,94 @@
           }
         </div>
       </div>
-      <div class="task-row-actions">
-        <button
-          #toggle
-          class="task-button"
-          type="button"
-          [disabled]="busy()"
-          [attr.aria-label]="
-            (task.status === 'pending' ? text().complete : text().reopen) +
-            ' · ' +
-            task.title
-          "
-          (click)="toggleCompletion.emit({ task, trigger: toggle })"
-        >
-          {{ task.status === 'pending' ? text().complete : text().reopen }}
-        </button>
-        @if (management()) {
+      @if (management()) {
+        <div class="task-row-actions">
+          @let menuId = actionId + $index;
+          @let mobile = compact();
           <button
-            #editButton
-            class="task-button"
+            #more
+            class="task-more"
             type="button"
+            [hidden]="!mobile"
             [disabled]="busy()"
-            [attr.aria-label]="text().edit + ' · ' + task.title"
-            (click)="edit.emit({ task, trigger: editButton })"
+            [attr.aria-label]="text().moreActions + ' · ' + task.title"
+            [attr.aria-controls]="menuId"
+            aria-expanded="false"
+            [attr.popovertarget]="menuId"
           >
-            {{ text().edit }}
+            <span aria-hidden="true">…</span>
           </button>
-          <button
-            #removeButton
-            class="task-button task-danger"
-            type="button"
-            [disabled]="busy()"
-            [attr.aria-label]="text().delete + ' · ' + task.title"
-            (click)="remove.emit({ task, trigger: removeButton })"
+          <div
+            #panel
+            class="task-secondary"
+            [id]="menuId"
+            [attr.popover]="mobile ? 'auto' : null"
+            [attr.role]="mobile ? 'group' : null"
+            [attr.tabindex]="mobile ? -1 : null"
+            [attr.aria-label]="mobile ? text().moreActions : null"
+            (toggle)="placeActions(panel, more)"
+            (focusout)="dismissActions(panel, $event.relatedTarget)"
+            (keydown.escape)="dismissActions(panel); mobile && more.focus()"
           >
-            {{ text().delete }}
-          </button>
-        }
-      </div>
+            <button
+              #editButton
+              class="task-button"
+              type="button"
+              [disabled]="busy()"
+              [attr.aria-label]="text().edit + ' · ' + task.title"
+              (click)="
+                invokeAction(
+                  'edit',
+                  task,
+                  editButton,
+                  mobile ? more : undefined,
+                  panel
+                )
+              "
+            >
+              {{ text().edit }}
+            </button>
+            @if (manual()) {
+              <button
+                type="button"
+                class="task-button"
+                [disabled]="busy() || $first"
+                [attr.aria-label]="text().moveUp + ' · ' + task.title"
+                (click)="dismissActions(panel); move.emit({ task, delta: -1 })"
+              >
+                {{ text().moveUp }}
+              </button>
+              <button
+                type="button"
+                class="task-button"
+                [disabled]="busy() || $last"
+                [attr.aria-label]="text().moveDown + ' · ' + task.title"
+                (click)="dismissActions(panel); move.emit({ task, delta: 1 })"
+              >
+                {{ text().moveDown }}
+              </button>
+            }
+            <button
+              #removeButton
+              class="task-button task-danger"
+              type="button"
+              [disabled]="busy()"
+              [attr.aria-label]="text().delete + ' · ' + task.title"
+              (click)="
+                invokeAction(
+                  'remove',
+                  task,
+                  removeButton,
+                  mobile ? more : undefined,
+                  panel
+                )
+              "
+            >
+              {{ text().delete }}
+            </button>
+          </div>
+        </div>
+      }
     </li>
   }
 </ul>

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Doop recovery</title>
+    <link rel="stylesheet" href="./__CSS__" integrity="__CSS_SRI__" />
+    <script defer src="./__JS__" integrity="__JS_SRI__"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="brand">Doop</p>
+        <a id="language" href="?lang=ar" lang="ar">العربية</a>
+      </header>
+      <h1 id="title">Workspace recovery</h1>
+      <p id="intro">
+        Review a verified workspace and prepare a portable copy in read-only
+        mode.
+      </p>
+      <section aria-labelledby="state-title">
+        <h2 id="state-title">Workspace status</h2>
+        <p id="status" role="status" aria-atomic="true">
+          Waiting for the pinned recovery code. If this message stays, reload
+          the recovery link or contact support.
+        </p>
+        <p id="notice" role="alert" aria-atomic="true"></p>
+        <dl id="summary" hidden>
+          <div>
+            <dt id="tasks-label">Tasks</dt>
+            <dd id="tasks"></dd>
+          </div>
+          <div>
+            <dt id="habits-label">Habits</dt>
+            <dd id="habits"></dd>
+          </div>
+          <div>
+            <dt id="sessions-label">Focus history records</dt>
+            <dd id="sessions"></dd>
+          </div>
+        </dl>
+        <div class="actions">
+          <button id="prepare" type="button" disabled>Prepare Backup v3</button>
+          <button id="retry" type="button" disabled>Check again</button>
+          <button id="cancel" type="button" hidden>Cancel export</button>
+          <a id="download" download="doop-recovery-v3.json" hidden
+            >Download Backup v3</a
+          >
+        </div>
+      </section>
+      <p id="preserve">
+        Keep this browser profile. This recovery page makes no changes to the
+        workspace.
+      </p>
+      <footer><bdi>__RELEASE__</bdi></footer>
+    </main>
+  </body>
+</html>

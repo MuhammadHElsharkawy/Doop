@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { storeNames } from '../src/app/core/workspace-v6/candidate-layout';
 
 test('opens the workspace database and creates the occurrence constraint', async ({
   page,
@@ -9,7 +10,8 @@ test('opens the workspace database and creates the occurrence constraint', async
 
   const schema = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('doop-workspace');
+      const request = indexedDB.open('doop-development-v6', 6);
+      request.onupgradeneeded = () => request.transaction?.abort();
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -17,7 +19,7 @@ test('opens the workspace database and creates the occurrence constraint', async
       const occurrence = db
         .transaction('completions')
         .objectStore('completions')
-        .index('byOccurrence');
+        .index('occurrence');
       return {
         version: db.version,
         stores: Array.from(db.objectStoreNames),
@@ -29,18 +31,8 @@ test('opens the workspace database and creates the occurrence constraint', async
   });
 
   expect(schema).toEqual({
-    version: 5,
-    stores: [
-      'activeSession',
-      'completions',
-      'cycle',
-      'habits',
-      'metadata',
-      'schedules',
-      'sessions',
-      'settings',
-      'tasks',
-    ],
+    version: 6,
+    stores: [...storeNames].sort(),
     unique: true,
   });
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -58,21 +50,26 @@ test('shows an Arabic storage failure and recovers using the keyboard', async ({
         language: 'ar',
       }),
     );
-    const open = indexedDB.open.bind(indexedDB);
-    let fail = true;
-    indexedDB.open = (name, version) => {
-      if (fail) {
-        fail = false;
+    const open = IDBFactory.prototype.open;
+    const openGate = { fail: true };
+    window.addEventListener('doop-test-enable-storage', () => {
+      openGate.fail = false;
+    });
+    IDBFactory.prototype.open = function (name, version) {
+      if (name === 'doop-development-v6' && openGate.fail) {
         throw new DOMException('Database unavailable', 'SecurityError');
       }
-      return open(name, version);
+      return open.call(this, name, version);
     };
   });
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await expect(page.getByRole('alert')).toContainText(
-    'تعذّر على Doop فتح بيانات',
-  );
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'تعذّر على Doop فتح بيانات' }),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('doop-test-enable-storage'));
+  });
   await page
     .getByRole('button', { name: 'إعادة محاولة فتح التخزين' })
     .press('Enter');
@@ -80,11 +77,11 @@ test('shows an Arabic storage failure and recovers using the keyboard', async ({
   await expect(page.getByRole('heading', { name: 'نظرة عامة' })).toBeVisible();
   await expect(page.getByRole('main')).toBeFocused();
   await expect(
-    page.getByRole('region', { name: 'هدف التركيز' }).getByRole('progressbar'),
+    page.getByRole('region', { name: 'ملخّص اليوم', exact: true }),
   ).toBeVisible();
 });
 
-test('reports a blocked migration and completes when the old connection closes', async ({
+test('copies an open v1 source without upgrading or mutating it', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -109,13 +106,25 @@ test('reports a blocked migration and completes when the old connection closes',
       });
     };
   });
-  await page.goto('/');
-  const alert = page.getByRole('alert');
-  await expect(alert).toContainText('Close other Doop tabs');
+  await page.goto('/?developmentWorkspace=legacy-copy');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByText('Opening local workspace storage…')).toBeHidden();
+  const version = await page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const copy = indexedDB.open('doop-workspace');
+        copy.onerror = () => reject(copy.error);
+        copy.onsuccess = () => {
+          resolve(copy.result.version);
+          copy.result.close();
+        };
+      }),
+  );
+  expect(version).toBe(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.evaluate(() =>
     window.dispatchEvent(new Event('release-legacy-db')),
   );
-  await expect(alert).toHaveCount(0);
 });
 
 test('keeps the migration warning and source data when a legacy upgrade fails', async ({
@@ -148,8 +157,10 @@ test('keeps the migration warning and source data when a legacy upgrade fails', 
     };
     old.onsuccess = () => old.result.close();
   });
-  await page.goto('/');
-  const alert = page.getByRole('alert');
+  await page.goto('/?developmentWorkspace=legacy-copy');
+  const alert = page
+    .getByRole('alert')
+    .filter({ hasText: 'Your previous data is still intact.' });
   await expect(alert).toContainText('Your previous data is still intact.');
   await page.getByRole('button', { name: 'Retry storage' }).press('Enter');
   await expect(alert).toContainText('Your previous data is still intact.');

@@ -1,18 +1,21 @@
 <h1 #heading class="page-title" tabindex="-1">{{ locale.text().progress }}</h1>
-<div class="task-field mt-6 w-60 max-w-full">
-  <label for="report-period">{{ text().period }}</label>
-  <select
-    #periodSelect
-    id="report-period"
-    (change)="choose(periodSelect.value)"
-  >
-    @for (choice of periods; track choice) {
-      <option [value]="choice" [selected]="period() === choice">
+<fieldset class="report-periods">
+  <legend class="sr-only">{{ text().period }}</legend>
+  @for (choice of periods; track choice) {
+    <label>
+      <input
+        type="radio"
+        name="report-period"
+        [value]="choice"
+        [checked]="period() === choice"
+        (change)="choose(choice)"
+      />
+      <span>
         {{ text()[choice] }}
-      </option>
-    }
-  </select>
-</div>
+      </span>
+    </label>
+  }
+</fieldset>
 @if (period() === 'custom') {
   <form
     class="mt-3 flex flex-wrap items-end gap-2"
@@ -51,6 +54,29 @@
     </p>
   }
 }
+@if (period() !== 'custom') {
+  <div class="report-navigation mt-3 flex flex-wrap gap-2">
+    <button
+      type="button"
+      class="task-button"
+      [attr.aria-disabled]="!previous()"
+      (click)="move(-1)"
+    >
+      {{ text().previousPeriod }}
+    </button>
+    <button type="button" class="task-button" (click)="current()">
+      {{ text().currentPeriod }}
+    </button>
+    <button
+      type="button"
+      class="task-button"
+      [attr.aria-disabled]="!next()"
+      (click)="move(1)"
+    >
+      {{ text().nextPeriod }}
+    </button>
+  </div>
+}
 @let selected = range();
 @if (selected) {
   <p class="mt-2 text-sm text-muted" role="status">
@@ -73,61 +99,87 @@
     </button>
   }
 } @else if (report(); as totals) {
+  @let trend = comparison();
   <section class="mt-6" aria-labelledby="report-summary">
-    <div class="task-section-heading">
+    <div class="sr-only">
       <h2 id="report-summary">{{ text().summary }}</h2>
     </div>
     <dl class="report-summary task-summary">
       <div>
-        <dt>{{ text().time }}</dt>
+        <dt class="flex items-center gap-1.5">
+          <app-icon name="summary-tasks" />{{ text().completedTasks }}
+        </dt>
+        <dd>
+          {{
+            count(
+              totals.tasksCompleted || !totals.missingTasks
+                ? totals.tasksCompleted
+                : null
+            )
+          }}
+        </dd>
+        @if (trend && trend.tasksChange !== null) {
+          <dd class="metric-change" [class.loss]="trend.tasksChange < 0">
+            <bdi>{{ trendLabel(trend.tasksChange) }}</bdi>
+          </dd>
+        }
+      </div>
+      <div>
+        <dt class="flex items-center gap-1.5">
+          <app-icon name="summary-habits" />{{ text().habitRate }}
+        </dt>
+        <dd>{{ percentage(totals.habitRate) }}</dd>
+        @if (trend && trend.habitChange !== null) {
+          <dd class="metric-change" [class.loss]="trend.habitChange < 0">
+            <bdi>{{ changeLabel(trend.habitChange, 'decimal') }}</bdi>
+            {{ text().percentagePoints }}
+          </dd>
+        }
+      </div>
+      <div>
+        <dt class="flex items-center gap-1.5">
+          <app-icon name="timer" />{{ text().time }}
+        </dt>
         <dd>{{ duration()(totals.focusSeconds) }}</dd>
+        @if (trend && trend.focusChange !== null) {
+          <dd class="metric-change" [class.loss]="trend.focusChange < 0">
+            <bdi>{{ trendLabel(trend.focusChange) }}</bdi>
+          </dd>
+        }
       </div>
       <div>
-        <dt>{{ text().sessions }}</dt>
-        <dd>{{ number(totals.timers + totals.stopwatches) }}</dd>
-      </div>
-      <div>
-        <dt>{{ text().completedTasks }}</dt>
-        <dd>{{ number(totals.tasksCompleted) }}</dd>
-      </div>
-      <div>
-        <dt>{{ text().habitRate }}</dt>
-        <dd>{{ rate(totals.habitCompleted, totals.habitScheduled) }}</dd>
+        <dt class="flex items-center gap-1.5">
+          <app-icon name="pomodoro" />{{ text().timers }}
+        </dt>
+        <dd>{{ number(totals.timers) }}</dd>
+        @if (trend && trend.timersChange !== null) {
+          <dd class="metric-change" [class.loss]="trend.timersChange < 0">
+            <bdi>{{ trendLabel(trend.timersChange) }}</bdi>
+          </dd>
+        }
       </div>
     </dl>
+    @if (totals.missingTasks) {
+      <p class="mt-2 text-sm text-muted">{{ text().taskEvidence }}</p>
+    }
     @if (totals.uncertainHabits) {
       <p class="mt-2 text-sm text-muted">{{ text().uncertain }}</p>
     }
   </section>
+  @if (trend) {
+    <p class="mt-2 text-sm text-muted">
+      <bdi
+        >{{ date(trend.current.from) }} – {{ date(trend.current.through) }}</bdi
+      >
+      /
+      <bdi
+        >{{ date(trend.previous.from) }} –
+        {{ date(trend.previous.through) }}</bdi
+      >
+    </p>
+  }
   <div class="report-details mt-6 grid gap-3">
-    <section class="task-list p-4" aria-labelledby="report-focus">
-      <h2 id="report-focus" class="text-lg font-semibold">
-        {{ text().focus }}
-      </h2>
-      <dl>
-        <div>
-          <dt>{{ text().timers }}</dt>
-          <dd>{{ number(totals.timers) }}</dd>
-        </div>
-        <div>
-          <dt>{{ text().stopwatches }}</dt>
-          <dd>{{ number(totals.stopwatches) }}</dd>
-        </div>
-        <div>
-          <dt>{{ text().average }}</dt>
-          <dd>
-            {{
-              totals.timers + totals.stopwatches
-                ? duration()(
-                    totals.focusSeconds / (totals.timers + totals.stopwatches)
-                  )
-                : text().noRate
-            }}
-          </dd>
-        </div>
-      </dl>
-    </section>
-    <section class="task-list p-4" aria-labelledby="report-tasks">
+    <section aria-labelledby="report-tasks">
       <h2 id="report-tasks" class="text-lg font-semibold">
         {{ text().tasks }}
       </h2>
@@ -176,10 +228,35 @@
         </details>
       }
     </section>
-    <section class="task-list p-4" aria-labelledby="report-habits">
+    <section aria-labelledby="report-habits">
       <h2 id="report-habits" class="text-lg font-semibold">
         {{ text().habits }}
       </h2>
+      @if (comparison(); as trend) {
+        @if (trend.habitChange !== null) {
+          <p class="mt-2 text-sm">
+            {{ text().habitComparison }}
+            <span aria-hidden="true">{{
+              trend.habitChange > 0 ? '↗' : trend.habitChange < 0 ? '↘' : ''
+            }}</span>
+            <bdi>{{ changeLabel(trend.habitChange, 'decimal') }}</bdi>
+            {{ text().percentagePoints }} ({{ date(trend.current.from) }} –
+            {{ date(trend.current.through) }} /
+            {{ date(trend.previous.from) }} –
+            {{ date(trend.previous.through) }})
+          </p>
+        } @else {
+          <p class="mt-2 text-sm text-muted">
+            {{
+              trend.habitPartial
+                ? text().partialHabitComparison
+                : text().noHabitComparison
+            }}
+          </p>
+        }
+      } @else {
+        <p class="mt-2 text-sm text-muted">{{ text().noWindow }}</p>
+      }
       <dl>
         <div>
           <dt>{{ text().scheduled }}</dt>
@@ -191,75 +268,211 @@
         </div>
       </dl>
     </section>
+    <section class="focus-details" aria-labelledby="report-focus">
+      <h2 id="report-focus" class="text-lg font-semibold">
+        {{ text().focus }}
+      </h2>
+      @if (totals.legacyFocusSeconds) {
+        <p class="text-sm text-muted">{{ text().focusDateBasis }}</p>
+      }
+      @if (comparison(); as trend) {
+        @if (trend.focusChange !== null) {
+          <p class="mt-2 text-sm">
+            {{ text().focusComparison }}
+            <span aria-hidden="true">{{
+              trend.focusChange > 0 ? '↗' : trend.focusChange < 0 ? '↘' : ''
+            }}</span>
+            <bdi>{{ changeLabel(trend.focusChange) }}</bdi> ({{
+              date(trend.current.from)
+            }}
+            – {{ date(trend.current.through) }} /
+            {{ date(trend.previous.from) }} –
+            {{ date(trend.previous.through) }})
+          </p>
+        } @else {
+          <p class="mt-2 text-sm text-muted">{{ text().noComparison }}</p>
+        }
+      } @else {
+        <p class="mt-2 text-sm text-muted">{{ text().noWindow }}</p>
+      }
+      <dl>
+        <div>
+          <dt class="flex items-center gap-1.5">
+            <app-icon class="text-accent" name="focus" />{{ text().timers }}
+          </dt>
+          <dd>{{ number(totals.timers) }}</dd>
+        </div>
+        <div>
+          <dt>{{ text().stopwatches }}</dt>
+          <dd>{{ number(totals.stopwatches) }}</dd>
+        </div>
+      </dl>
+    </section>
   </div>
+
+  <section class="goal-details mt-6" aria-labelledby="report-goal">
+    <h2 id="report-goal" class="text-lg font-semibold">
+      {{ text().todayGoal }}
+    </h2>
+    <p>{{ todayGoal() }}</p>
+    <dl class="goal-results">
+      <div>
+        <dt>{{ text().goalAchievement }}</dt>
+        <dd>{{ percentage(goalReport()?.achievement ?? null) }}</dd>
+      </div>
+      <div>
+        <dt>{{ text().averageDailyFocus }}</dt>
+        @let average = goalReport()?.averageSeconds ?? null;
+        <dd>
+          {{ average === null ? text().unavailable : averageDuration(average) }}
+        </dd>
+      </div>
+    </dl>
+    @if (goals.error()) {
+      <p class="mt-2 text-sm text-muted">{{ text().goalUnavailable }}</p>
+      <button type="button" class="task-button" (click)="goals.refresh()">
+        {{ text().retry }}
+      </button>
+    }
+  </section>
 
   <section class="mt-6" aria-labelledby="report-trend">
     <div class="task-section-heading">
       <h2 id="report-trend">{{ text().trend }}</h2>
     </div>
-    @if (
-      totals.focusSeconds || totals.tasksCompleted || totals.habitScheduled
-    ) {
-      <table class="trend">
-        <caption class="sr-only">
-          {{
-            text().trend
-          }}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">{{ text().date }}</th>
-            <th scope="col">{{ text().time }}</th>
-            <th scope="col">{{ text().completedTasks }}</th>
-            <th scope="col">{{ text().habits }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (row of daily(); track row.date) {
-            <tr>
-              <th scope="row">
-                <time [attr.datetime]="row.date">{{ date(row.date) }}</time>
-              </th>
-              <td>
-                {{ duration()(row.focusSeconds)
-                }}<span
-                  aria-hidden="true"
-                  class="trend-bar"
-                  [style.inline-size.%]="(row.focusSeconds / peak()) * 100"
+    @if (pageRange(); as displayed) {
+      <div class="task-list p-4">
+        <div class="task-field">
+          <label for="progress-chart-metric">{{ text().chartMetric }}</label>
+          <select
+            id="progress-chart-metric"
+            #metric
+            [value]="chartMetric()"
+            (change)="selectMetric(metric.value)"
+          >
+            @for (option of chartMetrics; track option) {
+              <option [value]="option">{{ text()[option] }}</option>
+            }
+          </select>
+        </div>
+        <figure
+          class="mt-3"
+          aria-labelledby="trend-caption"
+          aria-describedby="trend-basis"
+        >
+          <figcaption id="trend-caption">
+            {{ text()[chartMetric()] }} ·
+            <time [attr.datetime]="displayed.from">{{
+              date(displayed.from)
+            }}</time>
+            @if (displayed.through !== displayed.from) {
+              –
+              <time [attr.datetime]="displayed.through">{{
+                date(displayed.through)
+              }}</time>
+            }
+          </figcaption>
+          <div class="chart" aria-hidden="true">
+            <div class="chart-scale">
+              <span>{{ axisValue(plot().maximum) }}</span>
+              <span>{{ axisValue(0) }}</span>
+            </div>
+            <div class="chart-columns">
+              @for (point of plot().points; track $index) {
+                <span
+                  class="chart-point"
+                  [class.chart-missing]="point === null"
+                  [class.chart-zero]="point === 0"
+                  [style.block-size.%]="
+                    point === null ? null : (100 * point) / plot().maximum
+                  "
                 ></span>
-              </td>
-              <td>{{ number(row.tasksCompleted) }}</td>
-              <td>{{ ratio(row.completed, row.scheduled) }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-      @if (pageRange(); as displayed) {
-        @if (displayed.from !== selected?.from || page() > 0) {
-          <div class="mt-3 flex flex-wrap gap-2">
-            <button
-              class="task-button"
-              type="button"
-              [attr.aria-disabled]="displayed.from === selected?.from"
-              (click)="
-                displayed.from !== selected?.from && page.set(page() + 1)
-              "
-            >
-              {{ text().older }}
-            </button>
-            <button
-              class="task-button"
-              type="button"
-              [attr.aria-disabled]="page() === 0"
-              (click)="page() > 0 && page.set(page() - 1)"
-            >
-              {{ text().newer }}
-            </button>
+              }
+            </div>
           </div>
+          <p id="trend-basis" class="mt-2 text-sm text-muted">
+            {{ text().chartBasis }}
+            @if (displayed.through === today()) {
+              {{ text().todayOpen }}
+            }
+            @if (chartMetric() === 'habitRate') {
+              {{ text().chartHabitBasis }}
+            }
+          </p>
+        </figure>
+        @if (
+          !totals.focusSeconds &&
+          !totals.tasksCompleted &&
+          !totals.habitActivity &&
+          !totals.missingTasks &&
+          !totals.uncertainHabits
+        ) {
+          <p class="mt-2 text-sm text-muted">{{ text().empty }}</p>
         }
+        <details
+          class="mt-2"
+          #chartData
+          [open]="chartDataOpen()"
+          (toggle)="chartDataOpen.set(chartData.open)"
+        >
+          <summary>{{ text().chartData }}</summary>
+          <table class="trend">
+            <caption class="sr-only">
+              {{
+                text().trend
+              }}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">{{ text().date }}</th>
+                <th scope="col">{{ text().time }}</th>
+                <th scope="col">{{ text().completedTasks }}</th>
+                <th scope="col">{{ text().habits }}</th>
+                <th scope="col">{{ text().timers }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of daily(); track row.date) {
+                <tr>
+                  <th scope="row">
+                    <time [attr.datetime]="row.date">{{ date(row.date) }}</time>
+                  </th>
+                  <td>{{ duration()(row.focusSeconds) }}</td>
+                  <td>{{ count(row.tasksCompleted) }}</td>
+                  <td>
+                    {{
+                      row.habitRate !== null
+                        ? percentage(row.habitRate)
+                        : text().noRate
+                    }}
+                  </td>
+                  <td>{{ number(row.timers) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </details>
+      </div>
+      @if (displayed.from !== selected?.from || page() > 0) {
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button
+            class="task-button"
+            type="button"
+            [attr.aria-disabled]="displayed.from === selected?.from"
+            (click)="displayed.from !== selected?.from && page.set(page() + 1)"
+          >
+            {{ text().older }}
+          </button>
+          <button
+            class="task-button"
+            type="button"
+            [attr.aria-disabled]="page() === 0"
+            (click)="page() > 0 && page.set(page() - 1)"
+          >
+            {{ text().newer }}
+          </button>
+        </div>
       }
-    } @else {
-      <p class="notice text-muted">{{ text().empty }}</p>
     }
   </section>
 
@@ -267,9 +480,17 @@
     <div class="task-section-heading">
       <h2 id="report-by-habit">{{ text().perHabit }}</h2>
     </div>
-    @if (totals.habits.length) {
+    <label class="mb-3 flex min-h-11 items-center gap-2"
+      ><input
+        #deleted
+        type="checkbox"
+        [checked]="includeDeleted()"
+        (change)="includeDeleted.set(deleted.checked)"
+      />{{ text().includeDeleted }}</label
+    >
+    @if (visibleHabits().length) {
       <ul class="task-list">
-        @for (row of totals.habits; track row.habit.id) {
+        @for (row of visibleHabits(); track row.habit.id) {
           <li class="task-row">
             <div class="min-w-0">
               <p class="task-name" dir="auto">{{ row.habit.name }}</p>
@@ -296,11 +517,33 @@
                 </details>
               }
             </div>
-            <span>{{
-              row.totals.eligible === null
-                ? text().noRate
-                : ratio(row.totals.completed, row.totals.eligible)
-            }}</span>
+            <div>
+              <span>{{ percentage(row.rate) }}</span>
+              @if (row.partialWeeks.length) {
+                <details class="text-sm">
+                  <summary>{{ text().partialWeeks }}</summary>
+                  <ul>
+                    @for (week of row.partialWeeks; track week.from) {
+                      <li>
+                        <time [attr.datetime]="week.from">{{
+                          date(week.from)
+                        }}</time>
+                        –
+                        <time [attr.datetime]="week.through">{{
+                          date(week.through)
+                        }}</time>
+                        ·
+                        <bdi>{{
+                          week.target === null
+                            ? text().noRate
+                            : ratio(week.count, week.target)
+                        }}</bdi>
+                      </li>
+                    }
+                  </ul>
+                </details>
+              }
+            </div>
           </li>
         }
       </ul>
@@ -313,9 +556,9 @@
     <div class="task-section-heading">
       <h2 id="report-recent">{{ text().recent }}</h2>
     </div>
-    @if (totals.recent.length) {
+    @if (visibleRecent().length) {
       <ul class="task-list">
-        @for (row of totals.recent.slice(0, 10); track row.id) {
+        @for (row of visibleRecent().slice(0, 10); track row.id) {
           <li class="task-row">
             <span class="task-name" dir="auto">{{
               row.habitNameSnapshot

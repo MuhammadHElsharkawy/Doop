@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { WorkspaceRecords } from '../src/app/core/domain/workspace-records';
+import { readFocus } from './focus-native';
+import { openSettings, taskRowAction } from './shell-actions';
 
 const button = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true });
@@ -11,72 +12,47 @@ async function createTask(page: Page) {
   await button(page, 'Add task').click();
   const form = page.getByRole('dialog', { name: 'Add task' });
   await form.getByLabel('Task title').fill('Read project notes');
-  await form.getByLabel('Expected focus sessions').fill('3');
-  await form.getByRole('button', { name: 'Save task' }).click();
+  await form.getByRole('button', { name: 'Add task' }).click();
   await expect(form).toBeHidden();
-}
-
-async function readFocus(page: Page) {
-  return page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('doop-workspace');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      const tx = db.transaction(['sessions', 'cycle', 'activeSession']);
-      function all<K extends 'sessions' | 'cycle' | 'activeSession'>(store: K) {
-        return new Promise<WorkspaceRecords[K][]>((resolve, reject) => {
-          const request = tx.objectStore(store).getAll();
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-      }
-      const [sessions, cycle, active] = await Promise.all([
-        all('sessions'),
-        all('cycle'),
-        all('activeSession'),
-      ]);
-      return { sessions, cycle, active };
-    } finally {
-      db.close();
-    }
-  });
+  await (await taskRowAction(page, 'Edit', 'Read project notes')).click();
+  const edit = page.getByRole('dialog', { name: 'Edit task' });
+  await edit.getByLabel('Expected focus sessions').fill('3');
+  await edit.getByRole('button', { name: 'Save task' }).click();
+  await expect(edit).toBeHidden();
 }
 
 test.use({ timezoneId: 'Africa/Cairo' });
 
-test('links both modes, preserves snapshots, and excludes partial and discarded sessions from metrics', async ({
+test('links both modes, preserves snapshots, and credits Interrupted time without raising session counts', async ({
   page,
 }) => {
   await page.clock.install({ time: new Date('2026-11-22T22:30:00Z') });
   await createTask(page);
   await nav(page, 'Focus').click();
-  await expect(page.getByText('0 of 6 sessions')).toBeVisible();
+  await expect(page.getByLabel('Daily goal in minutes')).toHaveValue('120');
   const task = page.getByLabel('Task (optional)');
   await task.selectOption({ label: 'Read project notes' });
   await button(page, 'Stopwatch').click();
   await button(page, 'Start').click();
   await expect(button(page, 'Pause')).toBeVisible();
-  await page.clock.fastForward(4000);
+  await page.clock.fastForward(64_000);
   await button(page, 'Stop').click();
   await button(page, 'Save session').click();
-  await expect(page.getByText('1 of 6 sessions')).toBeVisible();
   const history = page.getByRole('region', { name: 'Focus history' });
   await expect(history.getByText('Read project notes')).toBeVisible();
   await expect(history.getByText('Completed', { exact: true })).toBeVisible();
-  const goal = page.getByLabel('Daily goal (sessions)');
+  const goal = page.getByLabel('Daily goal in minutes');
   await goal.fill('0');
   await button(page, 'Save goal').click();
   await expect(goal).toBeFocused();
   await expect(goal).toHaveAttribute('aria-invalid', 'true');
-  await goal.fill('1');
+  await goal.fill('15');
   await button(page, 'Save goal').click();
-  await expect(page.getByText('Daily goal reached')).toBeVisible();
+  await expect(page.getByText('Daily goal saved.')).toBeVisible();
 
   await nav(page, 'Tasks').click();
   await expect(page.getByText('1 of 3 focus sessions')).toBeVisible();
-  await button(page, 'Edit · Read project notes').click();
+  await (await taskRowAction(page, 'Edit', 'Read project notes')).click();
   const edit = page.getByRole('dialog', { name: 'Edit task' });
   await edit.getByLabel('Task title').fill('Read final brief');
   await edit.getByRole('button', { name: 'Save task' }).click();
@@ -88,22 +64,16 @@ test('links both modes, preserves snapshots, and excludes partial and discarded 
   await expect(button(page, 'Pause')).toBeVisible();
   await page.clock.fastForward(3000);
   await button(page, 'Stop').click();
-  await button(page, 'Save as partial').click();
-  await expect(history.getByText('Partial', { exact: true })).toBeVisible();
+  await expect(history.getByText('Interrupted', { exact: true })).toBeVisible();
   await expect(history.getByRole('listitem').first()).toContainText(
     'Read final brief',
   );
-  await expect(page.getByText('1 of 1 sessions')).toBeVisible();
-  await button(page, 'Start').click();
-  await expect(button(page, 'Pause')).toBeVisible();
-  await button(page, 'Stop').click();
-  await button(page, 'Discard').click();
   await expect(history.getByRole('listitem')).toHaveCount(2);
   expect(await readFocus(page)).toMatchObject({ cycle: [], active: [] });
 
   await nav(page, 'Tasks').click();
   await expect(page.getByText('1 of 3 focus sessions')).toBeVisible();
-  await button(page, 'Delete · Read final brief').click();
+  await (await taskRowAction(page, 'Delete', 'Read final brief')).click();
   await page
     .getByRole('dialog', { name: 'Delete task' })
     .getByRole('button', { name: 'Delete task' })
@@ -111,17 +81,20 @@ test('links both modes, preserves snapshots, and excludes partial and discarded 
   await expect(page.getByText('Task deleted.')).toBeVisible();
   await nav(page, 'Focus').click();
   await page.reload();
-  await expect(goal).toHaveValue('1');
+  await expect(goal).toHaveValue('15');
   await expect(history.getByRole('listitem')).toHaveCount(2);
   await expect(history.getByText('Read project notes')).toBeVisible();
   await expect(history.getByText('Read final brief')).toBeVisible();
   await expect(task.locator('option')).toHaveCount(1);
   const filter = history.getByLabel('Filter by date');
   await filter.fill('2026-11-22');
+  // WebKit fill updates the value without always committing the date picker.
+  await filter.dispatchEvent('change');
   await expect(
     history.getByText('No saved sessions for this date.'),
   ).toBeVisible();
   await filter.fill('2026-11-23');
+  await filter.dispatchEvent('change');
   await expect(history.getByRole('listitem')).toHaveCount(2);
   await history.getByRole('button', { name: 'All dates' }).press('Enter');
   await expect(filter).toHaveValue('');
@@ -132,14 +105,14 @@ test('history deletion is retryable, synchronizes task progress, and leaves the 
   context,
 }) => {
   await page.addInitScript(() => {
-    const remove = IDBObjectStore.prototype.delete;
+    const add = IDBObjectStore.prototype.add;
     let failed = false;
-    IDBObjectStore.prototype.delete = function (key) {
-      if (this.name === 'sessions' && !failed) {
+    IDBObjectStore.prototype.add = function (value, key) {
+      if (this.name === 'focusTombstones' && !failed) {
         failed = true;
         throw new DOMException('Full', 'QuotaExceededError');
       }
-      return remove.call(this, key);
+      return add.call(this, value, key);
     };
   });
   await page.clock.install();
@@ -151,7 +124,6 @@ test('history deletion is retryable, synchronizes task progress, and leaves the 
   await button(page, 'Start').click();
   await expect(button(page, 'Pause')).toBeVisible();
   await page.clock.fastForward(25 * 60_000 + 1000);
-  await expect(page.getByText('1 of 6 sessions')).toBeVisible();
   await expect(page.getByText('25 min', { exact: true }).first()).toBeVisible();
   const previous = await readFocus(page);
   expect(previous.cycle[0]?.completedFocusSessions).toBe(1);
@@ -184,15 +156,33 @@ test('history deletion is retryable, synchronizes task progress, and leaves the 
   await expect(confirm).toBeHidden();
   await expect(history.getByLabel('Filter by date')).toBeFocused();
   await expect(history.getByText('No sessions saved yet.')).toBeVisible();
-  await expect(page.getByText('0 of 6 sessions')).toBeVisible();
+  await expect(
+    page.getByRole('progressbar', { name: 'Daily focus goal progress' }),
+  ).toHaveAttribute('value', '0');
   await expect(page.getByText('0 sec', { exact: true })).toBeVisible();
   await expect(taskPage.getByText('0 of 3 focus sessions')).toBeVisible();
-  expect(await readFocus(page)).toEqual({ ...previous, sessions: [] });
+  expect(await readFocus(page)).toEqual({
+    ...previous,
+    tombstones: [
+      expect.objectContaining({ sessionId: previous.sessions[0].id }),
+    ],
+  });
+  await history.getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(taskPage.getByText('1 of 3 focus sessions')).toBeVisible();
+  expect(await readFocus(page)).toEqual(previous);
 });
 
 test('ambient playback requires a gesture, keeps one source, and is independent of the timer and route', async ({
   page,
 }) => {
+  test.skip(
+    !(await page.evaluate(
+      () =>
+        typeof AudioContext === 'function' &&
+        typeof AudioBufferSourceNode === 'function',
+    )),
+    'This browser runner has no native Web Audio playback APIs.',
+  );
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start;
     const stop = AudioBufferSourceNode.prototype.stop;
@@ -246,17 +236,18 @@ test('ambient playback requires a gesture, keeps one source, and is independent 
     .poll(() =>
       page.evaluate(async () => {
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const request = indexedDB.open('doop-workspace');
+          const request = indexedDB.open('doop-development-v6', 6);
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
         try {
           return await new Promise<number>((resolve, reject) => {
             const request = db
-              .transaction('settings')
-              .objectStore('settings')
-              .get('settings');
-            request.onsuccess = () => resolve(request.result?.ambientVolume);
+              .transaction('control')
+              .objectStore('control')
+              .get('head');
+            request.onsuccess = () =>
+              resolve(request.result?.data.settings.workspace?.ambientVolume);
             request.onerror = () => reject(request.error);
           });
         } finally {
@@ -275,11 +266,19 @@ test('ambient playback requires a gesture, keeps one source, and is independent 
 test('sound preferences and playback can be retried independently', async ({
   page,
 }) => {
+  test.skip(
+    !(await page.evaluate(() => typeof AudioContext === 'function')),
+    'This browser runner has no native AudioContext.',
+  );
   await page.addInitScript(() => {
     const put = IDBObjectStore.prototype.put;
     let failedWrite = false;
     IDBObjectStore.prototype.put = function (value, key) {
-      if (this.name === 'settings' && value.ambientSound && !failedWrite) {
+      if (
+        this.name === 'control' &&
+        value?.data?.settings?.workspace?.ambientSound === 'rain' &&
+        !failedWrite
+      ) {
         failedWrite = true;
         throw new DOMException('Full', 'QuotaExceededError');
       }
@@ -317,7 +316,7 @@ test('new controls fit narrow and tablet layouts with Arabic and dark appearance
   page,
 }) => {
   await page.goto('/focus');
-  await button(page, 'Settings').press('Enter');
+  await openSettings(page, true);
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('radio', { name: 'Dark', exact: true }).check();
   await dialog.getByRole('radio', { name: 'العربية' }).check();

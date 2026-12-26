@@ -23,6 +23,18 @@ export const routes: Routes = [
       import('./features/tasks/pages/tasks-page.component').then(
         (module) => module.TasksPageComponent,
       ),
+    children: [
+      {
+        path: ':taskId',
+        canDeactivate: [
+          (details: { mayLeave(): Promise<boolean> }) => details.mayLeave(),
+        ],
+        loadComponent: () =>
+          import('./features/tasks/pages/task-details.component').then(
+            (module) => module.TaskDetailsComponent,
+          ),
+      },
+    ],
   },
   {
     path: 'habits',
@@ -30,6 +42,15 @@ export const routes: Routes = [
       import('./features/habits/pages/habits-page.component').then(
         (module) => module.HabitsPageComponent,
       ),
+    children: [
+      {
+        path: ':habitId',
+        loadComponent: () =>
+          import('./features/habits/pages/habit-details.component').then(
+            (module) => module.HabitDetailsComponent,
+          ),
+      },
+    ],
   },
   {
     path: 'focus',

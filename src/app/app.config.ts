@@ -13,7 +13,10 @@ export const appConfig: ApplicationConfig = {
       routes,
       withComponentInputBinding(),
       withInMemoryScrolling({ scrollPositionRestoration: 'top' }),
-      withRouterConfig({ resolveNavigationPromiseOnError: true }),
+      withRouterConfig({
+        resolveNavigationPromiseOnError: true,
+        canceledNavigationResolution: 'computed',
+      }),
     ),
   ],
 };

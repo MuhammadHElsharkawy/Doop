@@ -1,9 +1,21 @@
+import type { IDBPTransaction } from 'idb';
+import type { TaskEvent, TaskOrder } from '../workspace-v6/task-activity';
+import type { Mixed } from '../workspace-v6/mixed-contract';
+import type { DurationGoal, GoalPreference } from '../domain/duration-goals';
 import {
   isLocalDate,
+  toIsoInstant,
+  toLocalDate,
   type IsoInstant,
   type LocalDate,
 } from '../clock/local-date';
-import type { Store, WorkspaceDatabase } from '../database/workspace-database';
+import {
+  StaleWorkspaceError,
+  type Store,
+  type WorkspaceDatabase,
+  type WorkspaceSchema,
+  type WorkspaceWriteTransaction,
+} from '../database/workspace-database';
 import {
   habitActivityOn,
   nonOverlappingSchedules,
@@ -25,24 +37,42 @@ import {
   defaultPreferences,
   type Preferences,
 } from '../preferences/preferences.service';
-import { assertValidBackup, type BackupV2 } from './backup';
+import {
+  assertValidBackup,
+  BackupExportError,
+  BackupOutput,
+  serializeBackupValue,
+  validateBackupOutput,
+  type BackupV2,
+} from './backup';
 import {
   InvalidActiveSessionError,
   InvalidRecordError,
+  isTaskView,
   recordValidators,
   recoverLegacySettings,
 } from './record-validation';
+import { taskDraftRange } from './task-title-draft-key';
+import type { TaskDraftRepository } from './task-title-drafts';
+
+export type TaskUpdateSettlement = (
+  tx: WorkspaceWriteTransaction,
+  task: Task,
+  changed: boolean,
+) => Promise<void>;
 
 function verify<K extends Store>(
   store: K,
   value: unknown,
 ): WorkspaceRecords[K] {
-  if (!recordValidators[store](value)) {
+  if (
+    !(store === 'tasks' ? isTaskView(value) : recordValidators[store](value))
+  ) {
     if (store === 'activeSession')
       throw new InvalidActiveSessionError('Invalid active focus session');
     throw new InvalidRecordError('Invalid ' + store + ' record');
   }
-  return value;
+  return value as WorkspaceRecords[K];
 }
 
 class Records<K extends Store> {
@@ -81,23 +111,22 @@ class Records<K extends Store> {
 }
 
 class WritableRecords<K extends Store> extends Records<K> {
-  async add(value: WorkspaceRecords[K]): Promise<void> {
+  async add(value: WorkspaceRecords[K], generation?: number): Promise<void> {
     const record = verify(this.name, value);
-    await this.database.run(
+    await this.database.write(
       [this.name],
-      'readwrite',
       async (tx) => {
         await tx.objectStore(this.name).add(record);
       },
       this.key('add', record.id),
+      generation,
     );
   }
 
   async save(value: WorkspaceRecords[K]): Promise<void> {
     const record = verify(this.name, value);
-    await this.database.run(
+    await this.database.write(
       [this.name],
-      'readwrite',
       async (tx) => {
         await tx.objectStore(this.name).put(record);
       },
@@ -111,9 +140,8 @@ class HistoricalRecords<
 > extends WritableRecords<K> {
   override async save(value: WorkspaceRecords[K]): Promise<void> {
     const record = verify(this.name, value);
-    await this.database.run(
+    await this.database.write(
       [this.name],
-      'readwrite',
       async (tx) => {
         const store = tx.objectStore(this.name);
         const existing = await store.get(record.id);
@@ -138,10 +166,10 @@ class HistoricalRecords<
   protected markDeleted(
     id: string,
     tombstone: (record: WorkspaceRecords[K]) => WorkspaceRecords[K],
+    generation?: number,
   ): Promise<boolean> {
-    return this.database.run(
+    return this.database.write(
       [this.name],
-      'readwrite',
       async (tx) => {
         const store = tx.objectStore(this.name);
         const record = await store.get(id);
@@ -152,46 +180,230 @@ class HistoricalRecords<
         return true;
       },
       this.key('softDelete', id),
+      generation,
     );
   }
 }
 
+interface TaskOrderAccess {
+  orders(): Promise<TaskOrder[]>;
+  move(
+    group: Task['status'],
+    expected: number | undefined,
+    ids: string[],
+    id: string,
+    delta: number,
+  ): Promise<TaskOrder>;
+  completionEvents(): Promise<TaskEvent[]>;
+}
+
 class TaskRecords extends HistoricalRecords<'tasks'> {
+  listForTasks() {
+    return this.database.run(
+      ['tasks'],
+      'readonly',
+      async (tx) => {
+        const store = tx.objectStore('tasks');
+        const manual = store as unknown as Partial<TaskOrderAccess>;
+        const [rows, orders] = await Promise.all([
+          store.getAll(),
+          manual.orders?.() ?? [],
+        ]);
+        return {
+          rows: rows
+            .map((row) => verify('tasks', row))
+            .filter((row) => !row.deletedAt),
+          orders,
+        };
+      },
+      this.key('taskList'),
+    );
+  }
+
+  completionEvents(): Promise<TaskEvent[]> {
+    return this.database.run(
+      ['tasks'],
+      'readonly',
+      (tx) => {
+        const store = tx.objectStore(
+          'tasks',
+        ) as unknown as Partial<TaskOrderAccess>;
+        return store.completionEvents?.() ?? Promise.resolve([]);
+      },
+      this.key('completionEvents'),
+    );
+  }
+
+  move(
+    group: Task['status'],
+    expected: number | undefined,
+    ids: string[],
+    id: string,
+    delta: number,
+    generation: number,
+  ) {
+    return this.database.write(
+      ['tasks'],
+      (tx) => {
+        const store = tx.objectStore(
+          'tasks',
+        ) as unknown as Partial<TaskOrderAccess>;
+        if (!store.move)
+          throw new Error('Manual order requires a v6 workspace');
+        return store.move(group, expected, ids, id, delta);
+      },
+      this.key('move', id),
+      generation,
+    );
+  }
   update(
     id: string,
     change: (current: Task) => Task | undefined,
-    action: 'edit' | 'complete' | 'reopen' | 'undo',
+    action: 'edit' | 'complete' | 'reopen' | 'undo' | 'delete' | 'restore',
+    generation?: number,
+    settle?: TaskUpdateSettlement,
   ): Promise<Task | undefined> {
-    return this.database.run(
-      ['tasks'],
-      'readwrite',
+    return this.database.write(
+      action === 'delete' ? ['tasks', 'activeSession'] : ['tasks'],
       async (tx) => {
         const store = tx.objectStore('tasks');
         const value = await store.get(id);
         if (value === undefined) return undefined;
         const current = verify('tasks', value);
-        if (current.deletedAt !== null) return undefined;
-        const next = change(current);
-        if (!next || next.id !== id || next.deletedAt !== null)
+        if ((current.deletedAt !== null) !== (action === 'restore'))
           return undefined;
-        if (next === current) return current;
-        await store.put(verify('tasks', next));
+        const next = change(current);
+        if (
+          !next ||
+          next.id !== id ||
+          (next.deletedAt !== null) !== (action === 'delete')
+        )
+          return undefined;
+        if (next !== current) await store.put(verify('tasks', next));
+        if (action === 'delete') {
+          const activeStore = tx.objectStore('activeSession');
+          const queue = activeStore as FocusQueueAccess;
+          if ((await queue.getQueue?.()) === id) await queue.putQueue?.(null);
+          const active = await activeStore.get('active');
+          if (active?.taskId === id) {
+            await activeStore.put(
+              verify('activeSession', {
+                ...active,
+                taskId: null,
+                taskTitleSnapshot: null,
+              }),
+            );
+          }
+        }
+        await settle?.(tx, next, next !== current);
         return next;
       },
       this.key(action, id),
+      generation,
     );
   }
 
-  softDelete(id: string, deletedAt: IsoInstant): Promise<boolean> {
-    return this.markDeleted(id, (record: Task) => ({
-      ...record,
-      deletedAt,
-      updatedAt: deletedAt,
-    }));
+  async softDelete(
+    id: string,
+    now: IsoInstant,
+    generation?: number,
+  ): Promise<boolean> {
+    return !!(await this.update(
+      id,
+      (current) => ({
+        ...current,
+        deletedAt: now,
+        updatedAt: now,
+      }),
+      'delete',
+      generation,
+    ));
+  }
+
+  deleteForUndo(
+    id: string,
+    now: IsoInstant,
+    generation?: number,
+    original?: Task,
+  ) {
+    return this.update(
+      id,
+      (current) => {
+        if (original && current.createdAt !== original.createdAt)
+          return undefined;
+        const deletedAt = this.nextTimestamp(current, now);
+        return { ...current, deletedAt, updatedAt: deletedAt };
+      },
+      'delete',
+      generation,
+    );
+  }
+
+  undoDelete(original: Task, now: IsoInstant, generation: number) {
+    return this.update(
+      original.id,
+      (current) =>
+        original.deletedAt !== null &&
+        current.createdAt === original.createdAt &&
+        current.deletedAt === original.deletedAt &&
+        current.updatedAt === original.updatedAt
+          ? {
+              ...current,
+              deletedAt: null,
+              updatedAt: this.nextTimestamp(current, now),
+            }
+          : undefined,
+      'restore',
+      generation,
+    );
+  }
+
+  private nextTimestamp(current: Task, now: IsoInstant): IsoInstant {
+    return now > current.updatedAt
+      ? now
+      : toIsoInstant(new Date(Date.parse(current.updatedAt) + 1));
   }
 }
 
+function habitRevision(habit: Habit, now: IsoInstant): IsoInstant {
+  return now > habit.updatedAt
+    ? now
+    : toIsoInstant(new Date(Date.parse(habit.updatedAt) + 1));
+}
+
+import {
+  habitRuleOn,
+  type HabitConfiguration,
+  type HabitPortableAccess,
+} from '../workspace-v6/habit-activity';
+
+function habitPortable(tx: { objectStore(name: 'habits'): unknown }) {
+  return (
+    tx.objectStore('habits') as { habitPortable?: () => HabitPortableAccess }
+  ).habitPortable?.();
+}
+
 class HabitRecords extends HistoricalRecords<'habits'> {
+  changeTracking<K extends 'log' | 'clearHistory' | 'reorder'>(
+    action: K,
+    generation: number,
+    args: Parameters<HabitPortableAccess[K]>,
+  ) {
+    return this.database.write(
+      ['habits', 'schedules', 'completions'],
+      async (tx) => {
+        const access = habitPortable(tx);
+        if (!access)
+          throw new Error('Habit tracking requires the v6 workspace');
+        const mutate = access[action] as (
+          ...values: typeof args
+        ) => Promise<void>;
+        await mutate(...args);
+      },
+      this.key(action),
+      generation,
+    );
+  }
   readHistory() {
     return this.database.run(
       ['habits', 'schedules', 'completions'],
@@ -202,7 +414,9 @@ class HabitRecords extends HistoricalRecords<'habits'> {
           tx.objectStore('schedules').getAll(),
           tx.objectStore('completions').getAll(),
         ]);
+        const portable = await habitPortable(tx)?.history();
         const history = {
+          portable,
           habits: habits.map((row) => verify('habits', row)),
           schedules: schedules.map((row) => verify('schedules', row)),
           completions: completions.map((row) => verify('completions', row)),
@@ -218,6 +432,8 @@ class HabitRecords extends HistoricalRecords<'habits'> {
   async createWithSchedule(
     habit: Habit,
     schedule: HabitSchedule,
+    generation?: number,
+    configuration?: HabitConfiguration,
   ): Promise<void> {
     verify('habits', habit);
     verify('schedules', schedule);
@@ -232,14 +448,20 @@ class HabitRecords extends HistoricalRecords<'habits'> {
         'Invalid initial habit schedule',
         'ConstraintError',
       );
-    await this.database.run(
+    await this.database.write(
       ['habits', 'schedules'],
-      'readwrite',
       async (tx) => {
         await tx.objectStore('habits').add(habit);
         await tx.objectStore('schedules').add(schedule);
+        if (configuration)
+          await habitPortable(tx)?.configure(
+            habit.id,
+            configuration,
+            habit.startDate,
+          );
       },
       this.key('createWithSchedule', habit.id),
+      generation,
     );
   }
 
@@ -250,10 +472,11 @@ class HabitRecords extends HistoricalRecords<'habits'> {
     scheduleId: string,
     today: LocalDate,
     now: IsoInstant,
+    generation?: number,
+    configuration?: HabitConfiguration,
   ): Promise<void> {
-    await this.database.run(
+    await this.database.write(
       ['habits', 'schedules'],
-      'readwrite',
       async (tx) => {
         const habits = tx.objectStore('habits');
         const value = await habits.get(original.id);
@@ -311,11 +534,22 @@ class HabitRecords extends HistoricalRecords<'habits'> {
           if (reusable) await schedules.put(schedule);
           else await schedules.add(schedule);
         }
+        if (configuration)
+          await habitPortable(tx)?.configure(
+            current.id,
+            configuration,
+            next.startDate > today ? next.startDate : today,
+          );
         await habits.put(
-          verify('habits', { ...current, ...next, updatedAt: now }),
+          verify('habits', {
+            ...current,
+            ...next,
+            updatedAt: habitRevision(current, now),
+          }),
         );
       },
       this.key('editWithSchedule', original.id),
+      generation,
     );
   }
 
@@ -324,13 +558,19 @@ class HabitRecords extends HistoricalRecords<'habits'> {
     archived: boolean,
     today: LocalDate,
     now: IsoInstant,
+    generation?: number,
+    expected?: IsoInstant,
   ): Promise<void> {
-    await this.database.run(
+    await this.database.write(
       ['habits'],
-      'readwrite',
       async (tx) => {
         const store = tx.objectStore('habits');
         const habit = requireLiveHabit(await store.get(id));
+        if (expected !== undefined && habit.updatedAt !== expected)
+          throw new DOMException(
+            'Habit changed before archive action',
+            'ConstraintError',
+          );
         if ((habit.status === 'archived') === archived) return;
         const last = habit.archivePeriods.at(-1);
         if (last && today < (last.until ?? last.from))
@@ -354,11 +594,12 @@ class HabitRecords extends HistoricalRecords<'habits'> {
             archivePeriods,
             archivedAt: archived ? now : null,
             status: archived ? 'archived' : 'active',
-            updatedAt: now,
+            updatedAt: habitRevision(habit, now),
           }),
         );
       },
       this.key(archived ? 'archive' : 'restore', id),
+      generation,
     );
   }
 
@@ -366,15 +607,75 @@ class HabitRecords extends HistoricalRecords<'habits'> {
     id: string,
     deletedAt: IsoInstant,
     deletedLocalDate: LocalDate,
+    generation?: number,
   ): Promise<boolean> {
     if (!isLocalDate(deletedLocalDate))
       throw new TypeError('Invalid effective habit deletion date');
-    return this.markDeleted(id, (record: Habit) => ({
-      ...record,
-      deletedAt,
-      deletedLocalDate,
-      updatedAt: deletedAt,
-    }));
+    return this.markDeleted(
+      id,
+      (record: Habit) => ({
+        ...record,
+        deletedAt,
+        deletedLocalDate,
+        updatedAt: deletedAt,
+      }),
+      generation,
+    );
+  }
+
+  deleteForUndo(
+    original: Habit,
+    now: IsoInstant,
+    date: LocalDate,
+    generation: number,
+  ): Promise<Habit> {
+    return this.changeDeletion(original, now, date, generation);
+  }
+
+  undoDelete(
+    tombstone: Habit,
+    now: IsoInstant,
+    generation: number,
+  ): Promise<Habit> {
+    return this.changeDeletion(tombstone, now, null, generation);
+  }
+
+  private changeDeletion(
+    original: Habit,
+    now: IsoInstant,
+    date: LocalDate | null,
+    generation: number,
+  ): Promise<Habit> {
+    return this.database.write(
+      ['habits'],
+      async (tx) => {
+        const store = tx.objectStore('habits');
+        const value = await store.get(original.id);
+        const current = value && verify('habits', value);
+        if (
+          !current ||
+          current.createdAt !== original.createdAt ||
+          current.updatedAt !== original.updatedAt ||
+          current.deletedAt !== original.deletedAt ||
+          current.deletedLocalDate !== original.deletedLocalDate ||
+          (current.deletedAt === null) !== (date !== null)
+        )
+          throw new DOMException(
+            'Habit changed before deletion action',
+            'ConstraintError',
+          );
+        const next = verify('habits', {
+          ...current,
+          deletedAt: date === null ? null : now,
+          deletedLocalDate: date,
+          updatedAt: habitRevision(current, now),
+        });
+        await store.put(next);
+        return next;
+      },
+      this.key(date === null ? 'undoDelete' : 'softDelete', original.id),
+      generation,
+    );
   }
 }
 
@@ -392,9 +693,8 @@ function requireLiveHabit(value: unknown): Habit {
 class ScheduleRecords extends Records<'schedules'> {
   async add(value: HabitSchedule): Promise<void> {
     const next = verify('schedules', value);
-    await this.database.run(
+    await this.database.write(
       ['habits', 'schedules'],
-      'readwrite',
       async (tx) => {
         requireLiveHabit(await tx.objectStore('habits').get(next.habitId));
         const store = tx.objectStore('schedules');
@@ -415,9 +715,8 @@ class ScheduleRecords extends Records<'schedules'> {
 
   async replace(value: HabitSchedule): Promise<void> {
     const next = verify('schedules', value);
-    await this.database.run(
+    await this.database.write(
       ['habits', 'schedules'],
-      'readwrite',
       async (tx) => {
         requireLiveHabit(await tx.objectStore('habits').get(next.habitId));
         const store = tx.objectStore('schedules');
@@ -459,22 +758,113 @@ class ScheduleRecords extends Records<'schedules'> {
 class DeletableRecords<
   K extends 'completions' | 'sessions' | 'activeSession',
 > extends WritableRecords<K> {
-  async delete(id: string): Promise<void> {
-    await this.database.run(
+  async delete(id: string, generation?: number): Promise<void> {
+    await this.database.write(
       [this.name],
-      'readwrite',
       (tx) => tx.objectStore(this.name).delete(id),
       this.key('delete', id),
+      generation,
     );
   }
 }
 
+type FocusHistoryAccess = {
+  historyEvidence?(): Promise<Mixed['extensions']['focusEvidence']>;
+  tombstone?(
+    id: string,
+    change: IsoInstant | number | undefined,
+  ): Promise<boolean | number>;
+  completionReceipt?(id: string): Promise<FocusSession | undefined>;
+};
+
 class SessionRecords extends DeletableRecords<'sessions'> {
+  historySnapshot() {
+    return this.database.run(
+      ['sessions', 'metadata'],
+      'readonly',
+      async (tx) => {
+        const store = tx.objectStore('sessions');
+        const [rows, metadata, evidence] = await Promise.all([
+          store.getAll(),
+          tx.objectStore('metadata').get('workspace'),
+          (store as FocusHistoryAccess).historyEvidence?.(),
+        ]);
+        return {
+          rows: rows.map((row) => verify('sessions', row)),
+          metadata: verify('metadata', metadata),
+          evidence: evidence ?? [],
+        };
+      },
+      'sessions:history-snapshot',
+    );
+  }
+
+  editHistory(
+    expected: FocusSession,
+    generation: number,
+    change: 'delete' | { taskId: string | null } | { undoRevision: number },
+  ) {
+    return this.database
+      .write(
+        ['sessions', 'tasks'],
+        async (tx) => {
+          const store = tx.objectStore('sessions');
+          const stored = await store.get(expected.id);
+          if (!stored) return 'conflict' as const;
+          const current = verify('sessions', stored);
+          const access = store as FocusHistoryAccess;
+          if (typeof change === 'object' && 'undoRevision' in change)
+            return (await access.tombstone?.(current.id, change.undoRevision))
+              ? ('saved' as const)
+              : ('conflict' as const);
+          if (
+            Object.entries(current).some(
+              ([field, value]) =>
+                value !== expected[field as keyof FocusSession],
+            )
+          )
+            return 'conflict' as const;
+          if (change === 'delete') {
+            const revision = await access.tombstone?.(
+              current.id,
+              toIsoInstant(new Date()),
+            );
+            return typeof revision === 'number'
+              ? revision
+              : ('conflict' as const);
+          } else {
+            if ((await access.tombstone?.(current.id, undefined)) === false)
+              return 'conflict' as const;
+            const { taskId } = change;
+            const storedTask = taskId
+              ? await tx.objectStore('tasks').get(taskId)
+              : undefined;
+            const task = storedTask ? verify('tasks', storedTask) : undefined;
+            if (taskId && (!task || task.deletedAt))
+              return 'task-unavailable' as const;
+            await store.put(
+              verify('sessions', {
+                ...current,
+                taskId,
+                taskTitleSnapshot: task?.title ?? null,
+              }),
+            );
+          }
+          return 'saved' as const;
+        },
+        this.key('edit-history', expected.id),
+        generation,
+      )
+      .catch((error: unknown) => {
+        if (error instanceof StaleWorkspaceError) return 'conflict' as const;
+        throw error;
+      });
+  }
+
   async saveIfAbsent(value: FocusSession): Promise<boolean> {
     const record = verify('sessions', value);
-    return this.database.run(
+    return this.database.write(
       ['sessions'],
-      'readwrite',
       async (tx) => {
         const store = tx.objectStore('sessions');
         if ((await store.getKey(record.id)) !== undefined) return false;
@@ -493,10 +883,16 @@ class CompletionRecords extends DeletableRecords<'completions'> {
     change:
       | { complete: true; id: string; now: IsoInstant }
       | { complete: false; id: string },
+    generation?: number,
+    observed?: {
+      today: LocalDate;
+      schedule: HabitSchedule;
+      followsToday: boolean;
+      updatedAt?: IsoInstant;
+    },
   ): Promise<void> {
-    return this.database.run(
+    return this.database.write(
       ['habits', 'schedules', 'completions'],
-      'readwrite',
       async (tx) => {
         const habit = requireLiveHabit(
           await tx.objectStore('habits').get(habitId),
@@ -504,13 +900,30 @@ class CompletionRecords extends DeletableRecords<'completions'> {
         const schedules = (
           await tx.objectStore('schedules').index('byHabit').getAll(habitId)
         ).map((row) => verify('schedules', row));
-        const scheduled = scheduleOn(schedules, date)?.weekdays.includes(
-          weekdayOf(date),
-        );
+        const schedule = scheduleOn(schedules, date);
+        const today = observed?.today ?? toLocalDate(new Date());
+        const portable = await habitPortable(tx)?.history();
+        const rule =
+          portable &&
+          habitRuleOn(
+            portable.habitRules.filter((row) => row.habitId === habitId),
+            date,
+          );
         if (
-          habit.status !== 'active' ||
+          !isLocalDate(date) ||
+          (observed?.updatedAt !== undefined &&
+            observed.updatedAt !== habit.updatedAt) ||
+          rule?.kind === 'measurable' ||
+          date > today ||
+          (observed?.followsToday && date !== toLocalDate(new Date())) ||
           habitActivityOn(habit, date) !== 'active' ||
-          !scheduled
+          !schedule?.weekdays.includes(weekdayOf(date)) ||
+          (observed &&
+            (observed.schedule.id !== schedule.id ||
+              observed.schedule.weekdays.length !== schedule.weekdays.length ||
+              !schedule.weekdays.every((day) =>
+                observed.schedule.weekdays.includes(day),
+              )))
         )
           throw new DOMException(
             'Habit is not scheduled on that date',
@@ -539,6 +952,7 @@ class CompletionRecords extends DeletableRecords<'completions'> {
         }
       },
       this.key(change.complete ? 'complete' : 'undo', habitId, date),
+      generation,
     );
   }
 
@@ -583,12 +997,61 @@ export function sameFocusRevision(
 
 export class UnavailableFocusTaskError extends Error {}
 
+export type WorkspaceClearIntent = Readonly<{ id: string; generation: number }>;
+export function isWorkspaceClearIntent(
+  value: unknown,
+): value is WorkspaceClearIntent {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    /^[a-z0-9-]{1,100}$/i.test(value.id) &&
+    'generation' in value &&
+    typeof value.generation === 'number' &&
+    Number.isSafeInteger(value.generation) &&
+    value.generation >= 0
+  );
+}
+type ClearReceipt = Readonly<{
+  id: string;
+  kind: 'clear-workspace';
+  generation: number;
+}>;
+
 interface FocusSnapshot {
   metadata: WorkspaceRecords['metadata'];
   active: ActiveSession | undefined;
   cycle: PomodoroCycle | undefined;
   settings: WorkspaceRecords['settings'] | undefined;
+  queuedTask: string | null;
+  cues: FocusCueSettings | null;
+  ownsTimer: boolean;
 }
+
+type FocusQueueAccess = {
+  getQueue?(): Promise<string | null>;
+  putQueue?(taskId: string | null): Promise<unknown>;
+  ownsTimer?(): Promise<boolean>;
+};
+
+export type FocusCueSettings = NonNullable<
+  Mixed['extensions']['focusCueSettings']
+>;
+export type FocusCuePreferences = Omit<FocusCueSettings, 'revision'>;
+interface DurationGoalAccess {
+  readGoals(): Promise<DurationGoal[]>;
+  writeGoal(
+    date: LocalDate,
+    observed: DurationGoal | undefined,
+    preference: GoalPreference,
+  ): Promise<void>;
+}
+
+type FocusCueAccess = {
+  getCues?(): Promise<FocusCueSettings | null>;
+  putCues?(cues: FocusCuePreferences): Promise<FocusCueSettings>;
+};
 
 function sameCycle(
   left: PomodoroCycle | undefined,
@@ -602,6 +1065,9 @@ function sameCycle(
 }
 
 export class WorkspaceRepository {
+  taskDrafts(Repository: typeof TaskDraftRepository): TaskDraftRepository {
+    return new Repository(this.database);
+  }
   readonly tasks;
   readonly habits;
   readonly schedules;
@@ -611,28 +1077,27 @@ export class WorkspaceRepository {
   readonly cycle;
   readonly settings;
 
-  readMetadata() {
-    return this.database.run(
+  async readMetadata() {
+    const metadata = await this.database.run(
       ['metadata'],
       'readonly',
       async (tx) =>
         verify('metadata', await tx.objectStore('metadata').get('workspace')),
       'workspace:metadata',
     );
+    this.database.observeGeneration(metadata.generation);
+    return metadata;
   }
 
   writePreferences(
     change: (current: Preferences) => Preferences,
     generation?: number,
   ) {
-    return this.database.run(
+    return this.database.write(
       ['metadata'],
-      'readwrite',
       async (tx) => {
         const store = tx.objectStore('metadata');
         const current = verify('metadata', await store.get('workspace'));
-        if (generation !== undefined && generation !== current.generation)
-          return current;
         const preferences = change(current.preferences ?? defaultPreferences);
         const metadata = verify('metadata', {
           ...current,
@@ -643,13 +1108,13 @@ export class WorkspaceRepository {
         return metadata;
       },
       'workspace:preferences',
+      generation,
     );
   }
 
-  initializePreferences(preferences: Preferences) {
-    return this.database.run(
+  initializePreferences(preferences: Preferences, generation?: number) {
+    return this.database.write(
       ['metadata'],
-      'readwrite',
       async (tx) => {
         const store = tx.objectStore('metadata');
         const current = verify('metadata', await store.get('workspace'));
@@ -663,18 +1128,44 @@ export class WorkspaceRepository {
         return metadata;
       },
       'workspace:initializePreferences',
+      generation,
     );
   }
 
-  readFocusSettings() {
+  readDurationGoals() {
     return this.database.run(
-      ['settings'],
+      ['settings', 'metadata'],
       'readonly',
       async (tx) => {
-        const row = await tx.objectStore('settings').get('settings');
-        return row === undefined ? undefined : recoverLegacySettings(row);
+        const metadata = verify(
+          'metadata',
+          await tx.objectStore('metadata').get('workspace'),
+        );
+        const goals = await (
+          tx.objectStore('settings') as unknown as DurationGoalAccess
+        ).readGoals();
+        return { generation: metadata.generation, goals };
       },
-      'focus:readSettings',
+      'focus:duration-goals',
+    );
+  }
+
+  setDurationGoal(
+    date: LocalDate,
+    observed: DurationGoal | undefined,
+    preference: GoalPreference,
+    generation: number,
+  ) {
+    return this.database.write(
+      ['settings'],
+      (tx) =>
+        (tx.objectStore('settings') as unknown as DurationGoalAccess).writeGoal(
+          date,
+          observed,
+          preference,
+        ),
+      'focus:save-duration-goal',
+      generation,
     );
   }
 
@@ -683,14 +1174,23 @@ export class WorkspaceRepository {
       ['activeSession', 'cycle', 'settings', 'metadata'],
       'readonly',
       async (tx) => {
-        const [active, cycle, settings, metadata] = await Promise.all([
-          tx.objectStore('activeSession').get('active'),
-          tx.objectStore('cycle').get('cycle'),
-          tx.objectStore('settings').get('settings'),
-          tx.objectStore('metadata').get('workspace'),
-        ]);
+        const activeStore = tx.objectStore('activeSession');
+        const settingsStore = tx.objectStore('settings');
+        const [active, cycle, settings, metadata, queuedTask, cues, ownsTimer] =
+          await Promise.all([
+            activeStore.get('active'),
+            tx.objectStore('cycle').get('cycle'),
+            tx.objectStore('settings').get('settings'),
+            tx.objectStore('metadata').get('workspace'),
+            (activeStore as FocusQueueAccess).getQueue?.(),
+            (settingsStore as FocusCueAccess).getCues?.(),
+            (activeStore as FocusQueueAccess).ownsTimer?.(),
+          ]);
         return {
           metadata: verify('metadata', metadata),
+          queuedTask: queuedTask ?? null,
+          cues: cues ?? null,
+          ownsTimer: ownsTimer ?? true,
           active:
             active === undefined ? undefined : verify('activeSession', active),
           cycle: cycle === undefined ? undefined : verify('cycle', cycle),
@@ -704,6 +1204,60 @@ export class WorkspaceRepository {
     );
   }
 
+  queueFocusTask(taskId: string | null, generation: number) {
+    return this.database.write(
+      ['activeSession', 'tasks'],
+      async (tx) => {
+        const store = tx.objectStore('activeSession');
+        const active = await store.get('active');
+        if (active && (active.type === 'timer' || active.type === 'stopwatch'))
+          return false;
+        if (taskId) {
+          const task = await tx.objectStore('tasks').get(taskId);
+          if (!task || verify('tasks', task).deletedAt)
+            throw new UnavailableFocusTaskError(
+              'Task is no longer available for focus',
+            );
+        }
+        await (store as FocusQueueAccess).putQueue?.(taskId);
+        return true;
+      },
+      'focus:queue-task',
+      generation,
+    );
+  }
+
+  focusCompletionCommitted(expected: FocusSession, generation: number) {
+    return this.database.run(
+      ['sessions', 'activeSession', 'metadata'],
+      'readonly',
+      async (tx) => {
+        const metadata = verify(
+          'metadata',
+          await tx.objectStore('metadata').get('workspace'),
+        );
+        const active = await tx.objectStore('activeSession').get('active');
+        const sessions = tx.objectStore('sessions');
+        const receipt = await (
+          sessions as FocusHistoryAccess
+        ).completionReceipt?.(expected.id);
+        const stored = receipt ?? (await sessions.get(expected.id));
+        if (
+          metadata.generation !== generation ||
+          stored === undefined ||
+          (active && verify('activeSession', active).sessionId === expected.id)
+        )
+          return false;
+        return Object.entries(verify('sessions', stored)).every(
+          ([key, value]) =>
+            key === 'taskTitleSnapshot' ||
+            value === expected[key as keyof FocusSession],
+        );
+      },
+      'focus:completion-status',
+    );
+  }
+
   updateFocus(
     expected: Pick<FocusSnapshot, 'active' | 'cycle' | 'metadata'>,
     transition: (
@@ -714,103 +1268,136 @@ export class WorkspaceRepository {
           active: ActiveSession | null;
           completion?: FocusSession;
           cycle?: PomodoroCycle;
+          cue?: 'focus' | 'break';
         }
       | undefined,
     action: string,
-    startTaskId?: string,
+    requestedTaskId?: string,
   ) {
-    return this.database.run(
-      ['activeSession', 'sessions', 'cycle', 'settings', 'tasks', 'metadata'],
-      'readwrite',
-      async (tx) => {
-        const activeStore = tx.objectStore('activeSession');
-        const cycleStore = tx.objectStore('cycle');
-        const stored = await activeStore.get('active');
-        const storedCycle = await cycleStore.get('cycle');
-        const active =
-          stored === undefined ? undefined : verify('activeSession', stored);
-        const cycle =
-          storedCycle === undefined ? undefined : verify('cycle', storedCycle);
-        const storedSettings = await tx.objectStore('settings').get('settings');
-        const settings =
-          storedSettings === undefined
-            ? undefined
-            : recoverLegacySettings(storedSettings);
-        const metadata = verify(
-          'metadata',
-          await tx.objectStore('metadata').get('workspace'),
-        );
-        const snapshot = { active, cycle, settings, metadata };
-        if (
-          expected.metadata.generation !== metadata.generation ||
-          !sameFocusRevision(expected.active, active) ||
-          !sameCycle(expected.cycle, cycle)
-        )
-          return { ...snapshot, result: 'conflict' as const };
-        const tasks = tx.objectStore('tasks');
-        let association:
-          Pick<ActiveSession, 'taskId' | 'taskTitleSnapshot'> | undefined;
-        if (startTaskId && !active && !cycle?.pendingBreak) {
-          const row = await tasks.get(startTaskId);
-          const task = row === undefined ? undefined : verify('tasks', row);
-          if (!task || task.deletedAt)
-            throw new UnavailableFocusTaskError(
-              'Task is no longer available for focus',
-            );
-          association = { taskId: task.id, taskTitleSnapshot: task.title };
-        }
-        const next = transition(snapshot, association);
-        if (!next) return { ...snapshot, result: 'unchanged' as const };
-        if (
-          storedSettings !== undefined &&
-          !recordValidators.settings(storedSettings) &&
-          settings
-        )
-          await tx.objectStore('settings').put(verify('settings', settings));
-
-        if (next.completion) {
-          const row = active?.taskId
-            ? await tasks.get(active.taskId)
-            : undefined;
-          const completion = verify('sessions', {
-            ...next.completion,
-            taskTitleSnapshot: recordValidators.tasks(row)
-              ? row.title
-              : next.completion.taskTitleSnapshot,
-          });
+    return this.database
+      .write(
+        ['activeSession', 'sessions', 'cycle', 'settings', 'tasks', 'metadata'],
+        async (tx) => {
+          const activeStore = tx.objectStore('activeSession');
+          const cycleStore = tx.objectStore('cycle');
+          const stored = await activeStore.get('active');
+          const storedCycle = await cycleStore.get('cycle');
+          const active =
+            stored === undefined ? undefined : verify('activeSession', stored);
+          const cycle =
+            storedCycle === undefined
+              ? undefined
+              : verify('cycle', storedCycle);
+          const storedSettings = await tx
+            .objectStore('settings')
+            .get('settings');
+          const settings =
+            storedSettings === undefined
+              ? undefined
+              : recoverLegacySettings(storedSettings);
+          const metadata = verify(
+            'metadata',
+            await tx.objectStore('metadata').get('workspace'),
+          );
+          const queue = activeStore as FocusQueueAccess;
+          const queuedTask = (await queue.getQueue?.()) ?? null;
+          const cues =
+            (await (
+              tx.objectStore('settings') as FocusCueAccess
+            ).getCues?.()) ?? null;
+          const ownsTimer = (await queue.ownsTimer?.()) ?? true;
+          const snapshot = {
+            active,
+            cycle,
+            settings,
+            metadata,
+            queuedTask,
+            cues,
+            ownsTimer,
+          };
           if (
-            active?.sessionId !== completion.id ||
-            next.active?.sessionId === completion.id
+            expected.metadata.generation !== metadata.generation ||
+            !sameFocusRevision(expected.active, active) ||
+            !sameCycle(expected.cycle, cycle)
           )
-            throw new InvalidRecordError(
-              'Focus completion does not match active session',
-            );
-          const sessions = tx.objectStore('sessions');
-          if ((await sessions.getKey(completion.id)) !== undefined) {
-            await activeStore.delete('active');
-            return {
-              ...snapshot,
-              active: undefined,
-              result: 'committed' as const,
-            };
+            return { ...snapshot, result: 'conflict' as const };
+          if (!ownsTimer && (action === 'checkpoint' || action === 'recover'))
+            return { ...snapshot, result: 'unchanged' as const };
+          const tasks = tx.objectStore('tasks');
+          let association:
+            Pick<ActiveSession, 'taskId' | 'taskTitleSnapshot'> | undefined;
+          if (
+            requestedTaskId &&
+            (action === 'assign-task' || (!active && !cycle?.pendingBreak))
+          ) {
+            const row = await tasks.get(requestedTaskId);
+            const task = row === undefined ? undefined : verify('tasks', row);
+            if (!task || task.deletedAt)
+              throw new UnavailableFocusTaskError(
+                'Task is no longer available for focus',
+              );
+            association = { taskId: task.id, taskTitleSnapshot: task.title };
           }
-          await sessions.add(completion);
-        }
-        if (next.cycle) await cycleStore.put(verify('cycle', next.cycle));
-        if (next.active)
-          await activeStore.put(verify('activeSession', next.active));
-        else await activeStore.delete('active');
-        return {
-          active: next.active ?? undefined,
-          cycle: next.cycle ?? cycle,
-          settings,
-          metadata,
-          historyChanged: next.completion !== undefined,
-          result: 'committed' as const,
-        };
-      },
-      'focus:' + action,
-    );
+          const next = transition(snapshot, association);
+          if (!next) return { ...snapshot, result: 'unchanged' as const };
+          if (
+            storedSettings !== undefined &&
+            !recordValidators.settings(storedSettings) &&
+            settings
+          )
+            await tx.objectStore('settings').put(verify('settings', settings));
+
+          if (next.completion) {
+            const row = active?.taskId
+              ? await tasks.get(active.taskId)
+              : undefined;
+            const completion = verify('sessions', {
+              ...next.completion,
+              taskTitleSnapshot: isTaskView(row)
+                ? row.title
+                : next.completion.taskTitleSnapshot,
+            });
+            if (
+              active?.sessionId !== completion.id ||
+              next.active?.sessionId === completion.id
+            )
+              throw new InvalidRecordError(
+                'Focus completion does not match active session',
+              );
+            const sessions = tx.objectStore('sessions');
+            if ((await sessions.getKey(completion.id)) !== undefined)
+              throw new InvalidActiveSessionError(
+                'Focus session is both active and in history',
+              );
+            await sessions.add(completion);
+          }
+          if (next.cycle) await cycleStore.put(verify('cycle', next.cycle));
+          if (next.active)
+            await activeStore.put(verify('activeSession', next.active));
+          else await activeStore.delete('active');
+          const startedFocus =
+            action === 'start' || action === 'start-stopwatch';
+          if (startedFocus && queuedTask) await queue.putQueue?.(null);
+          return {
+            active: next.active ?? undefined,
+            cycle: next.cycle ?? cycle,
+            settings,
+            metadata,
+            cues,
+            ownsTimer: true,
+            queuedTask: startedFocus ? null : queuedTask,
+            cue: next.cue,
+            historyChanged: next.completion !== undefined,
+            result: 'committed' as const,
+          };
+        },
+        'focus:' + action,
+        expected.metadata.generation,
+      )
+      .catch(async (error: unknown) => {
+        if (!(error instanceof StaleWorkspaceError)) throw error;
+        return { ...(await this.focusSnapshot()), result: 'conflict' as const };
+      });
   }
 
   updateFocusSettings(
@@ -818,17 +1405,11 @@ export class WorkspaceRepository {
       current: WorkspaceRecords['settings'] | undefined,
     ) => WorkspaceRecords['settings'],
     generation?: number,
+    cues?: FocusCuePreferences,
   ) {
-    return this.database.run(
+    return this.database.write(
       ['settings', 'metadata'],
-      'readwrite',
       async (tx) => {
-        const metadata = verify(
-          'metadata',
-          await tx.objectStore('metadata').get('workspace'),
-        );
-        if (generation !== undefined && generation !== metadata.generation)
-          throw new DOMException('Workspace was replaced', 'ConstraintError');
         const store = tx.objectStore('settings');
         const existing = await store.get('settings');
         const next = verify(
@@ -840,9 +1421,11 @@ export class WorkspaceRepository {
           ),
         );
         await store.put(next);
+        if (cues) await (store as FocusCueAccess).putCues?.(cues);
         return next;
       },
       'focus:settings',
+      generation,
     );
   }
 
@@ -927,6 +1510,13 @@ export class WorkspaceRepository {
           schedules: schedules.map((row) => verify('schedules', row)),
           completions: completions.map((row) => verify('completions', row)),
           sessions: sessions.map((row) => verify('sessions', row)),
+          portableHabits: await habitPortable(tx)?.history(),
+          taskEvents: await (
+            tx.objectStore('tasks') as unknown as Partial<TaskOrderAccess>
+          ).completionEvents?.(),
+          focusEvidence: await (
+            tx.objectStore('sessions') as FocusHistoryAccess
+          ).historyEvidence?.(),
         };
         if (!validScheduleHistory(rows.habits, rows.schedules))
           throw new InvalidRecordError('Invalid habit schedule history');
@@ -936,7 +1526,9 @@ export class WorkspaceRepository {
     );
   }
 
-  exportBackup(exportedAt: IsoInstant): Promise<Blob> {
+  async exportBackup(exportedAt: IsoInstant): Promise<Blob> {
+    if (this.database.portableDevelopment)
+      return this.database.exportPortable(exportedAt);
     const collections = [
       'tasks',
       'habits',
@@ -944,113 +1536,172 @@ export class WorkspaceRepository {
       'completions',
       'sessions',
     ] as const;
-    return this.database.run(
+    const file = await this.database.run(
       [...collections, 'settings', 'metadata'],
       'readonly',
       async (tx) => {
-        const parts: Blob[] = [];
-        let chunk = '';
-        const append = (value: string) => {
-          if (chunk.length + value.length > 256 * 1024 && chunk) {
-            parts.push(new Blob([chunk]));
-            chunk = '';
+        try {
+          const output = new BackupOutput();
+          output.append(
+            '{"format":"doop-backup","version":2,"exportedAt":' +
+              serializeBackupValue(exportedAt),
+          );
+          for (const name of collections) {
+            output.append(',' + serializeBackupValue(name) + ':[');
+            let separator = '';
+            for (
+              let cursor = await tx.objectStore(name).openCursor();
+              cursor;
+              cursor = await cursor.continue()
+            ) {
+              const row = verify(name, cursor.value);
+              output.append(separator);
+              output.append(serializeBackupValue(row));
+              separator = ',';
+            }
+            output.append(']');
           }
-          if (value.length > 256 * 1024) parts.push(new Blob([value]));
-          else chunk += value;
-        };
-        const habits: Pick<Habit, 'id'>[] = [];
-        const schedules: HabitSchedule[] = [];
-        append(
-          '{"format":"doop-backup","version":2,"exportedAt":' +
-            JSON.stringify(exportedAt),
-        );
-        for (const name of collections) {
-          append(',' + JSON.stringify(name) + ':[');
-          let separator = '';
-          for (
-            let cursor = await tx.objectStore(name).openCursor();
-            cursor;
-            cursor = await cursor.continue()
-          ) {
-            const row = verify(name, cursor.value);
-            if (name === 'habits') habits.push({ id: row.id });
-            if (name === 'schedules') schedules.push(verify('schedules', row));
-            append(separator);
-            append(JSON.stringify(row));
-            separator = ',';
-          }
-          append(']');
+          const metadata = verify(
+            'metadata',
+            await tx.objectStore('metadata').get('workspace'),
+          );
+          const settings = await tx.objectStore('settings').get('settings');
+          if (
+            metadata.preferences === null ||
+            (settings !== undefined && !recordValidators.settings(settings))
+          )
+            throw new BackupExportError('validation');
+          output.append(
+            ',"settings":' +
+              serializeBackupValue({
+                preferences: metadata.preferences,
+                workspace:
+                  settings === undefined ? null : verify('settings', settings),
+              }) +
+              '}',
+          );
+          return output.finish();
+        } catch (error) {
+          if (error instanceof BackupExportError) return error;
+          throw error;
         }
-        if (!validScheduleHistory(habits, schedules))
-          throw new InvalidRecordError('Invalid habit schedule history');
-        const metadata = verify(
-          'metadata',
-          await tx.objectStore('metadata').get('workspace'),
-        );
-        const settings = await tx.objectStore('settings').get('settings');
-        append(
-          ',"settings":' +
-            JSON.stringify({
-              preferences: metadata.preferences ?? defaultPreferences,
-              workspace:
-                settings === undefined ? null : recoverLegacySettings(settings),
-            }) +
-            '}',
-        );
-        if (chunk) parts.push(new Blob([chunk]));
-        return new Blob(parts, { type: 'application/json' });
       },
       'backup:export',
     );
+    if (file instanceof BackupExportError) throw file;
+    return validateBackupOutput(file);
   }
 
   async replaceWorkspace(
     backup: BackupV2 | null,
   ): Promise<WorkspaceRecords['metadata']> {
+    if (backup && this.database.portableDevelopment)
+      throw new Error(
+        'Workspace replacement requires a separately qualified restore flow',
+      );
     if (backup) assertValidBackup(backup);
-    const stores: Store[] = [
-      'tasks',
-      'habits',
-      'schedules',
-      'completions',
-      'sessions',
-      'settings',
-      'cycle',
-      'activeSession',
-    ];
-    return this.database.run(
-      [...stores, 'metadata'],
-      'readwrite',
-      async (tx) => {
-        await Promise.all(stores.map((name) => tx.objectStore(name).clear()));
-        if (backup) {
-          const { tasks, habits, schedules, completions, sessions, settings } =
-            backup;
-          await Promise.all([
-            ...tasks.map((row) => tx.objectStore('tasks').add(row)),
-            ...habits.map((row) => tx.objectStore('habits').add(row)),
-            ...schedules.map((row) => tx.objectStore('schedules').add(row)),
-            ...completions.map((row) => tx.objectStore('completions').add(row)),
-            ...sessions.map((row) => tx.objectStore('sessions').add(row)),
-            settings.workspace &&
-              tx.objectStore('settings').add(settings.workspace),
-          ]);
-        }
-        const metadataStore = tx.objectStore('metadata');
-        const previous = verify(
-          'metadata',
-          await metadataStore.get('workspace'),
-        );
-        const metadata = verify('metadata', {
-          ...previous,
-          generation: previous.generation + 1,
-          revision: previous.revision + 1,
-          preferences: backup?.settings.preferences ?? defaultPreferences,
-        });
-        await metadataStore.put(metadata);
-        return metadata;
-      },
+    const metadata = await this.database.write(
+      replacementStores,
+      (tx) => replaceWorkspaceRecords(tx, backup),
       'backup:replace',
     );
+    this.database.observeGeneration(metadata.generation);
+    return metadata;
   }
+
+  async wasWorkspaceCleared(intent: WorkspaceClearIntent): Promise<boolean> {
+    if (!isWorkspaceClearIntent(intent))
+      throw new TypeError('Invalid workspace operation identity');
+    return this.database.run(['metadata'], 'readonly', async (tx) => {
+      const row: unknown = await tx
+        .objectStore('metadata')
+        .get('receipt:clear:' + intent.id);
+      if (row === undefined) return false;
+      if (
+        !row ||
+        typeof row !== 'object' ||
+        !('kind' in row) ||
+        row.kind !== 'clear-workspace' ||
+        !('generation' in row) ||
+        row.generation !== intent.generation + 1
+      )
+        throw new InvalidRecordError('Workspace operation identity conflict');
+      return true;
+    });
+  }
+
+  // The receipt shares the transaction that clears records and advances the generation.
+  async clearWorkspace(intent: WorkspaceClearIntent): Promise<void> {
+    if (this.database.portableDevelopment)
+      throw new Error('Use the protected data management operation');
+    if (await this.wasWorkspaceCleared(intent)) return;
+    try {
+      const metadata = await this.database.write(
+        replacementStores,
+        async (tx) => {
+          const result = await replaceWorkspaceRecords(tx, null);
+          const receipt: ClearReceipt = {
+            id: 'receipt:clear:' + intent.id,
+            kind: 'clear-workspace',
+            generation: result.generation,
+          };
+          // Reserved metadata keys do not change the v5 object-store schema.
+          await tx
+            .objectStore('metadata')
+            .add(receipt as unknown as WorkspaceRecords['metadata']);
+          return result;
+        },
+        'workspace:clear',
+        intent.generation,
+      );
+      this.database.observeGeneration(metadata.generation);
+    } catch (error) {
+      // The transaction may have committed even if the response was lost.
+      if (!(await this.wasWorkspaceCleared(intent))) throw error;
+    }
+  }
+}
+
+const replacedStores = [
+  'tasks',
+  'habits',
+  'schedules',
+  'completions',
+  'sessions',
+  'settings',
+  'cycle',
+  'activeSession',
+] as const;
+
+export const replacementStores = [...replacedStores, 'metadata'] as const;
+
+// The caller validates the backup and controls the enclosing transaction.
+export async function replaceWorkspaceRecords(
+  tx: IDBPTransaction<WorkspaceSchema, Store[], 'readwrite'>,
+  backup: BackupV2 | null,
+): Promise<WorkspaceRecords['metadata']> {
+  await Promise.all(replacedStores.map((name) => tx.objectStore(name).clear()));
+  if (backup) {
+    const { tasks, habits, schedules, completions, sessions, settings } =
+      backup;
+    await Promise.all([
+      ...tasks.map((row) => tx.objectStore('tasks').add(row)),
+      ...habits.map((row) => tx.objectStore('habits').add(row)),
+      ...schedules.map((row) => tx.objectStore('schedules').add(row)),
+      ...completions.map((row) => tx.objectStore('completions').add(row)),
+      ...sessions.map((row) => tx.objectStore('sessions').add(row)),
+      settings.workspace && tx.objectStore('settings').add(settings.workspace),
+    ]);
+  }
+  const metadataStore = tx.objectStore('metadata');
+  await metadataStore.delete(taskDraftRange());
+  const previous = verify('metadata', await metadataStore.get('workspace'));
+  const metadata = verify('metadata', {
+    ...previous,
+    generation: previous.generation + 1,
+    revision: previous.revision + 1,
+    preferences: backup?.settings.preferences ?? defaultPreferences,
+  });
+  await metadataStore.put(metadata);
+  return metadata;
 }

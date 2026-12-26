@@ -28,7 +28,38 @@ import type {
 import { PersistenceService } from '../../../core/persistence/persistence.service';
 import type { HabitDraft } from '../domain/habit-rules';
 
+import { FocusTimerService } from '../../focus/application/focus-timer.service';
+import {
+  habitIcons,
+  habitRuleOn,
+  habitRuleEligible,
+  habitDayCredit,
+  habitWeek,
+  habitWeeklyTarget,
+  type HabitRule,
+  type HabitTotal,
+  type HabitEpoch,
+  type HabitIcon,
+  type HabitPortable,
+} from '../../../core/workspace-v6/habit-activity';
+
+export interface ScheduledHabit {
+  rule?: HabitRule;
+  total?: HabitTotal;
+  epoch?: HabitEpoch;
+  done: boolean;
+  weekly?: { count: number; target: number | null };
+  habit: Habit;
+  completion: HabitCompletion | undefined;
+  schedule: HabitSchedule;
+}
+
 export interface HabitHistory {
+  rules?: HabitRule[];
+  totals?: HabitTotal[];
+  epoch?: HabitEpoch;
+  icon?: HabitIcon;
+  unavailableIconKey?: string;
   habit: Habit;
   schedules: HabitSchedule[];
   completions: HabitCompletion[];
@@ -40,11 +71,23 @@ export class HabitsService {
   private readonly repository = this.persistence.repositories.habits;
   private readonly document = inject(DOCUMENT);
   private readonly records = signal<HabitHistory[]>([]);
+  private readonly order = signal<HabitPortable['habitOrder']>(null);
+  readonly weekStart = computed(() => this.timer.settings().weekStartsOn ?? 6);
+  private readonly timer = inject(FocusTimerService);
   private readonly completions = signal<HabitCompletion[]>([]);
   private readonly state = signal<'loading' | 'ready' | 'error'>('loading');
   private readonly running = signal(false);
   private readonly calendar = inject(LocalCalendarService);
   private request = 0;
+  private readonly channel =
+    typeof BroadcastChannel === 'undefined'
+      ? null
+      : this.persistence.workspaceChannel('habits');
+  private refreshQueued = false;
+  private readonly revision = signal(0);
+  readonly changes = this.revision.asReadonly();
+  private loadedGeneration: number | null = null;
+  private readonly rowGenerations = new WeakMap<Habit, number>();
 
   readonly status = this.state.asReadonly();
   readonly busy = this.running.asReadonly();
@@ -68,29 +111,74 @@ export class HabitsService {
           b.completedAt.localeCompare(a.completedAt),
       ),
   );
-  readonly scheduled = computed(() => {
-    const today = this.today();
-    return this.active().flatMap(({ habit, schedules, completions }) => {
-      if (
-        habitActivityOn(habit, today) !== 'active' ||
-        !scheduleOn(schedules, today)?.weekdays.includes(weekdayOf(today))
-      )
-        return [];
-      return [
-        {
-          habit,
-          completion: completions.find(
-            ({ scheduledDate }) => scheduledDate === today,
-          ),
-        },
-      ];
-    });
-  });
+  readonly scheduled = computed(() => this.scheduledOn(this.today()));
+
+  historyFor(id: string): HabitHistory | undefined {
+    return this.records().find(
+      ({ habit }) => habit.id === id && habit.deletedAt === null,
+    );
+  }
+
+  occurrence(
+    history: HabitHistory,
+    date: LocalDate,
+  ): ScheduledHabit | undefined {
+    const row = this.day(history, date);
+    if (row?.rule?.schedule.kind === 'flexible-weekly') {
+      const dates = habitWeek(date, this.weekStart());
+      row.weekly = {
+        count: dates.filter((day) => {
+          const observed =
+            day <= this.today() ? this.day(history, day) : undefined;
+          return (
+            observed?.rule?.schedule.kind === 'flexible-weekly' && observed.done
+          );
+        }).length,
+        target: habitWeeklyTarget(history.rules ?? [], dates, this.today()),
+      };
+    }
+    return row;
+  }
+
+  day(
+    { habit, schedules, completions, rules, totals, epoch }: HabitHistory,
+    date: LocalDate,
+  ): ScheduledHabit | undefined {
+    const schedule = scheduleOn(schedules, date);
+    const rule = habitRuleOn(rules ?? [], date);
+    if (
+      habit.deletedAt !== null ||
+      habitActivityOn(habit, date) !== 'active' ||
+      !schedule ||
+      (rule
+        ? !habitRuleEligible(habit, rule, date, epoch)
+        : !schedule.weekdays.includes(weekdayOf(date)))
+    )
+      return undefined;
+    const completion = completions.find((row) => row.scheduledDate === date);
+    const total = totals?.find((row) => row.date === date);
+    return {
+      habit,
+      schedule,
+      rule,
+      completion,
+      total,
+      epoch,
+      done: habitDayCredit(rule, total?.total ?? 0, !!completion) === 1,
+    };
+  }
+
+  scheduledOn(date: LocalDate): ScheduledHabit[] {
+    return this.records().flatMap(
+      (history) => this.occurrence(history, date) ?? [],
+    );
+  }
+
   readonly todayTotals = computed(() => {
     const rows = this.scheduled();
     return {
       total: rows.length,
-      completed: rows.filter((row) => !!row.completion).length,
+      completed: rows.filter((row) => row.done).length,
     };
   });
 
@@ -113,8 +201,15 @@ export class HabitsService {
       if (this.document.visibilityState !== 'visible') return;
       if (!this.busy()) void this.load();
     };
+    if (this.channel)
+      this.channel.onmessage = () => {
+        this.revision.update((revision) => revision + 1);
+        if (this.busy()) this.refreshQueued = true;
+        else void this.load();
+      };
     this.document.addEventListener('visibilitychange', onVisible);
     inject(DestroyRef).onDestroy(() => {
+      this.channel?.close();
       this.document.removeEventListener('visibilitychange', onVisible);
     });
     void this.load();
@@ -130,21 +225,49 @@ export class HabitsService {
     const request = ++this.request;
     if (this.status() !== 'ready') this.state.set('loading');
     try {
-      const { habits, schedules, completions } =
+      const { generation } = await this.persistence.refreshMetadata();
+      const { habits, schedules, completions, portable } =
         await this.repository.readHistory();
       if (request !== this.request) return;
+      this.loadedGeneration = generation;
+      for (const habit of habits) this.rowGenerations.set(habit, generation);
       habits.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const records = new Map(
         habits.map((habit): [string, HabitHistory] => [
           habit.id,
-          { habit, schedules: [], completions: [] },
+          { habit, schedules: [], completions: [], rules: [], totals: [] },
         ]),
       );
       for (const row of schedules)
         records.get(row.habitId)?.schedules.push(row);
       for (const row of completions)
         records.get(row.habitId)?.completions.push(row);
-      this.records.set([...records.values()]);
+      for (const rule of portable?.habitRules ?? [])
+        records.get(rule.habitId)?.rules?.push(rule);
+      for (const total of portable?.habitDayTotals ?? [])
+        records.get(total.habitId)?.totals?.push(total);
+      for (const epoch of portable?.habitHistoryEpochs ?? []) {
+        const history = records.get(epoch.habitId);
+        if (history) history.epoch = epoch;
+      }
+      for (const icon of portable?.habitIcons ?? []) {
+        const history = records.get(icon.habitId);
+        if (history) {
+          history.icon = habitIcons.find((value) => value === icon.iconKey);
+          if (!history.icon) history.unavailableIconKey = icon.iconKey;
+        }
+      }
+      this.order.set(portable?.habitOrder ?? null);
+      const positions = new Map(
+        portable?.habitOrder?.ids.map((id, index) => [id, index]),
+      );
+      this.records.set(
+        [...records.values()].sort(
+          (a, b) =>
+            (positions.get(a.habit.id) ?? Number.MAX_SAFE_INTEGER) -
+            (positions.get(b.habit.id) ?? Number.MAX_SAFE_INTEGER),
+        ),
+      );
       this.completions.set(completions);
       this.state.set('ready');
     } catch {
@@ -152,16 +275,23 @@ export class HabitsService {
     }
   }
 
+  generationFor(habit?: Habit | null): number | null {
+    return habit
+      ? (this.rowGenerations.get(habit) ?? null)
+      : this.loadedGeneration;
+  }
+
   save(
     draft: HabitDraft,
     original: Habit | null,
     id: string,
     scheduleId: string,
+    expected: number | null,
   ): Promise<void> {
-    return this.mutate(async () => {
+    return this.mutate(async (generation) => {
       const date = new Date();
       const now = toIsoInstant(date);
-      const { weekdays, ...details } = draft;
+      const { weekdays, configuration, ...details } = draft;
       if (original) {
         this.calendar.refresh(date);
         await this.repository.editWithSchedule(
@@ -171,6 +301,8 @@ export class HabitsService {
           scheduleId,
           toLocalDate(date),
           now,
+          generation,
+          configuration,
         );
       } else {
         await this.repository.createWithSchedule(
@@ -193,19 +325,22 @@ export class HabitsService {
             effectiveTo: null,
             createdAt: now,
           },
+          generation,
+          configuration,
         );
       }
-    });
+    }, expected);
   }
 
   toggle(
-    habit: Habit,
-    completion: HabitCompletion | undefined,
+    { habit, completion, schedule }: ScheduledHabit,
     shownDate: LocalDate,
+    followsToday: boolean,
   ): Promise<void> {
-    return this.mutate(async () => {
+    return this.mutate(async (generation) => {
       const now = new Date();
-      if (shownDate !== toLocalDate(now)) {
+      const today = toLocalDate(now);
+      if (shownDate > today || (followsToday && shownDate !== today)) {
         this.calendar.refresh(now);
         throw new DOMException('The local day changed', 'ConstraintError');
       }
@@ -215,47 +350,129 @@ export class HabitsService {
         completion
           ? { complete: false, id: completion.id }
           : { complete: true, id: createRecordId(), now: toIsoInstant(now) },
+        generation,
+        { today, schedule, followsToday, updatedAt: habit.updatedAt },
       );
-    });
+    }, this.generationFor(habit));
+  }
+
+  log(
+    row: ScheduledHabit,
+    day: LocalDate,
+    amount: number,
+    add: boolean,
+    operationId: string,
+  ): Promise<void> {
+    const rule = row.rule;
+    if (!rule?.target) throw new Error('Expected measurable habit');
+    return this.mutate(
+      (generation) =>
+        this.repository.changeTracking('log', generation, [
+          row.total,
+          rule,
+          day,
+          toLocalDate(new Date()),
+          amount,
+          add,
+          row.epoch?.epoch ?? 0,
+          row.habit.updatedAt,
+          operationId,
+        ]),
+      this.generationFor(row.habit),
+    );
+  }
+
+  clearHistory(habit: Habit): Promise<void> {
+    return this.mutate((generation) => {
+      const now = new Date();
+      return this.repository.changeTracking('clearHistory', generation, [
+        habit,
+        toLocalDate(now),
+        toIsoInstant(now),
+      ]);
+    }, this.generationFor(habit));
+  }
+
+  move(habit: Habit, neighbor: Habit): Promise<void> {
+    const ids = this.records()
+      .filter((row) => !row.habit.deletedAt)
+      .map((row) => row.habit.id);
+    return this.mutate(
+      (generation) =>
+        this.repository.changeTracking('reorder', generation, [
+          this.order(),
+          ids,
+          habit.id,
+          neighbor.id,
+        ]),
+      this.generationFor(habit),
+    );
   }
 
   archive(habit: Habit, archived: boolean): Promise<void> {
-    return this.mutate(() => {
+    return this.mutate((generation) => {
       const now = new Date();
       return this.repository.setArchived(
         habit.id,
         archived,
         toLocalDate(now),
         toIsoInstant(now),
+        generation,
+        habit.updatedAt,
       );
-    });
+    }, this.generationFor(habit));
   }
 
-  remove(habit: Habit): Promise<void> {
-    return this.mutate(async () => {
+  remove(habit: Habit): Promise<Habit> {
+    return this.mutate(async (generation) => {
       const now = new Date();
-      await this.repository.softDelete(
-        habit.id,
+      const tombstone = await this.repository.deleteForUndo(
+        habit,
         toIsoInstant(now),
         toLocalDate(now),
+        generation,
       );
-    });
+      this.rowGenerations.set(tombstone, generation);
+      return tombstone;
+    }, this.generationFor(habit));
   }
 
-  private async mutate(operation: () => Promise<void>): Promise<void> {
-    if (this.busy() || this.status() !== 'ready')
+  undoDelete(tombstone: Habit): Promise<Habit> {
+    return this.mutate(
+      (generation) =>
+        this.repository.undoDelete(
+          tombstone,
+          toIsoInstant(new Date()),
+          generation,
+        ),
+      this.generationFor(tombstone),
+    );
+  }
+
+  private async mutate<T>(
+    operation: (generation: number) => Promise<T>,
+    generation: number | null,
+  ): Promise<T> {
+    if (generation === null || this.busy() || this.status() !== 'ready')
       throw new Error('Habit storage is not ready');
     ++this.request;
     this.running.set(true);
     try {
-      await operation();
+      const result = await operation(generation);
+      this.revision.update((revision) => revision + 1);
+      this.channel?.postMessage('changed');
       await this.load();
+      return result;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'ConstraintError')
         await this.load();
       throw error;
     } finally {
       this.running.set(false);
+      if (this.refreshQueued) {
+        this.refreshQueued = false;
+        void this.load();
+      }
     }
   }
 }

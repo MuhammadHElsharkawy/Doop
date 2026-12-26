@@ -14,6 +14,28 @@ import type {
 import { defaultFocusSettings, safeMinutesMs } from './focus-settings';
 
 export const focusDurationMs = 25 * 60_000;
+export const minStopwatchMs = 60_000;
+const extensionMs = 5 * 60_000;
+const maxFocusMs = 480 * 60_000;
+
+export function canExtendFocus(active: ActiveSession | undefined): boolean {
+  return (
+    active?.type === 'timer' &&
+    active.plannedDurationMs !== null &&
+    active.plannedDurationMs + extensionMs <= maxFocusMs
+  );
+}
+
+export function pendingBreakKind(
+  cycle: PomodoroCycle | undefined,
+  settings: WorkspaceSettings,
+) {
+  return cycle?.pendingBreak
+    ? cycle.completedFocusSessions >= settings.focusSessionsBeforeLongBreak
+      ? 'long'
+      : 'short'
+    : null;
+}
 export type TimerCommand = {
   type:
     | 'start'
@@ -22,8 +44,11 @@ export type TimerCommand = {
     | 'pause'
     | 'resume'
     | 'extend'
+    | 'assign-task'
     | 'skip-break'
     | 'save'
+    | 'stop'
+    | 'save-verified'
     | 'discard'
     | 'recover'
     | 'checkpoint';
@@ -34,6 +59,7 @@ export type TimerChange = {
   active: ActiveSession | null;
   completion?: FocusSession;
   cycle?: PomodoroCycle;
+  cue?: 'focus' | 'break';
 };
 
 export interface ClockSample {
@@ -54,17 +80,11 @@ export function recoveryAnchor(
   active: ActiveSession,
   sample: ClockSample,
 ): RunningAnchor {
-  const wall = Date.parse(
-    active.timing?.wallAnchor ?? active.resumedAt ?? active.startedAt,
-  );
   return {
     wall: sample.wall,
     monotonic: sample.monotonic,
     elapsedMs:
-      active.status === 'running'
-        ? (active.timing?.elapsedAtAnchorMs ?? 0) +
-          Math.max(0, sample.wall - wall)
-        : 0,
+      active.status === 'running' ? (active.timing?.elapsedAtAnchorMs ?? 0) : 0,
   };
 }
 
@@ -195,7 +215,7 @@ export function transitionTimer(
   const { wall, elapsedMs, zone, revision } = input;
   const settings = context.settings ?? defaultFocusSettings;
   const cycle = context.cycle;
-  const pending = cycle?.pendingBreak;
+  const pending = pendingBreakKind(cycle, settings);
   const count = cycle?.completedFocusSessions ?? 0;
   const wallAnchor = toIsoInstant(new Date(wall));
   const timing: ActiveTimerTiming = {
@@ -309,6 +329,7 @@ export function transitionTimer(
       return {
         active: null,
         cycle: nextCycle(active.type === 'long-break' ? 0 : count, null),
+        cue: 'break',
       };
     const deadline =
       Date.parse(active.resumedAt) + target - active.accumulatedActiveMs;
@@ -335,6 +356,7 @@ export function transitionTimer(
         active: null,
         completion,
         cycle: nextCycle(kind === 'long' ? 0 : count + 1, null),
+        cue: 'focus',
       };
     const automaticBreak = automatic
       ? breakSession(kind, completion.endedAt, revision)
@@ -345,6 +367,7 @@ export function transitionTimer(
       active: automaticBreak,
       completion,
       cycle: nextCycle(count + 1, automatic ? null : kind),
+      cue: 'focus',
     };
   }
   if (command.type === 'skip-break' && isBreak)
@@ -353,7 +376,11 @@ export function transitionTimer(
       cycle: nextCycle(active.type === 'long-break' ? 0 : count, null),
     };
   if (command.type === 'discard' && !isBreak) return { active: null };
-  if (command.type === 'save' && active.status === 'paused') {
+  if (
+    (command.type === 'save' && active.status === 'paused') ||
+    (command.type === 'stop' && active.type === 'timer') ||
+    command.type === 'save-verified'
+  ) {
     if (active.type === 'timer')
       return {
         active: null,
@@ -365,7 +392,7 @@ export function transitionTimer(
           active.timing ?? zone,
         ),
       };
-    if (active.type === 'stopwatch' && elapsed >= 1000)
+    if (active.type === 'stopwatch' && elapsed >= minStopwatchMs)
       return {
         active: null,
         completion: record(
@@ -378,13 +405,32 @@ export function transitionTimer(
       };
     return;
   }
-  if (
-    command.type === 'extend' &&
-    active.type === 'timer' &&
-    active.status === 'running' &&
-    target !== null
-  ) {
-    const extended = target + 300_000;
+  if (command.type === 'assign-task' && !isBreak) {
+    const task = context.task ?? { taskId: null, taskTitleSnapshot: null };
+    if (
+      active.taskId === task.taskId &&
+      active.taskTitleSnapshot === task.taskTitleSnapshot
+    )
+      return;
+    return {
+      active: {
+        ...active,
+        ...task,
+        timing: {
+          ...timing,
+          timeZone: fallback.timeZone,
+          offsetMinutes: fallback.offsetMinutes,
+          elapsedAtAnchorMs: active.status === 'running' ? elapsedMs : 0,
+          pausedAt:
+            active.status === 'paused'
+              ? (active.timing?.pausedAt ?? toIsoInstant(new Date(endedAt)))
+              : null,
+        },
+      },
+    };
+  }
+  if (command.type === 'extend' && target !== null && canExtendFocus(active)) {
+    const extended = target + extensionMs;
     const deadline =
       Date.parse(active.resumedAt ?? active.startedAt) +
       extended -
@@ -404,7 +450,11 @@ export function transitionTimer(
           ...timing,
           timeZone: fallback.timeZone,
           offsetMinutes: fallback.offsetMinutes,
-          elapsedAtAnchorMs: elapsedMs,
+          elapsedAtAnchorMs: active.status === 'running' ? elapsedMs : 0,
+          pausedAt:
+            active.status === 'paused'
+              ? (active.timing?.pausedAt ?? toIsoInstant(new Date(endedAt)))
+              : null,
         },
       },
     };

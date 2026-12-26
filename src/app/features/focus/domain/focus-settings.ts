@@ -9,7 +9,7 @@ export const defaultFocusSettings: WorkspaceSettings = {
   shortBreakDurationMinutes: 5,
   longBreakDurationMinutes: 15,
   focusSessionsBeforeLongBreak: 4,
-  breakTransition: 'automatic',
+  breakTransition: 'manual',
   ambientSound: null,
   ambientVolume: 100,
 };

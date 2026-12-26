@@ -177,11 +177,11 @@ async function storedFocus(page: Page, repair?: typeof settings) {
   );
 }
 
-test('recovers valid legacy Focus records after a v3 upgrade and reload without rewriting them', async ({
+test('recovers valid legacy Focus records in an explicit v3 copy and reload without rewriting them', async ({
   page,
 }) => {
   await seedWorkspace(page, false);
-  await page.goto('/focus');
+  await page.goto('/focus?developmentWorkspace=legacy-copy');
   for (let visit = 0; visit < 2; visit++) {
     if (visit) await page.reload();
     await expect(
@@ -189,10 +189,13 @@ test('recovers valid legacy Focus records after a v3 upgrade and reload without 
     ).toBeVisible();
     await expect(page.getByRole('timer')).toHaveText('44:00');
     await expect(page.locator('#ambient-track')).toHaveValue('rain');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo');
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-appearance',
+      'dark',
+    );
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await storedFocus(page)).toEqual({
-      version: 5,
+      version: 3,
       settings,
       active,
       cycle: paused,
@@ -206,78 +209,31 @@ for (const language of ['en', 'ar'] as const) {
     page,
   }) => {
     const english = language === 'en';
-    const invalidMessage = english
-      ? /stored Focus record is invalid/
-      : /سجلّ تركيز محفوظ غير صالح/;
-    const warning = english
-      ? /couldn’t read a stored workspace record/
-      : /تعذّر على Doop قراءة أحد سجلات مساحة العمل/;
-    const retryName = english
-      ? 'Retry loading timer'
-      : 'إعادة محاولة تحميل المؤقت';
-
     await seedWorkspace(page, true, language);
-    await page.goto('/focus');
-    const global = page.getByRole('alert').filter({ hasText: warning });
-    await expect(global).toBeVisible();
-    await expect(
-      page.getByRole('alert').filter({ hasText: invalidMessage }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(english ? 'Loading timer…' : 'جارٍ تحميل المؤقت…'),
-    ).toBeHidden();
-    await expect(
-      page
-        .getByText(
-          english ? 'Loading focus settings…' : 'جارٍ تحميل إعدادات التركيز…',
-        )
-        .first(),
-    ).toBeHidden();
-    await expect(page.getByRole('button', { name: retryName })).toBeVisible();
-
-    const retry = page.getByRole('button', { name: retryName });
-    await retry.press('Enter');
-    await expect(retry).toBeFocused();
-    await expect(global).toBeVisible();
-    expect(await storedFocus(page)).toEqual({
-      version: 5,
-      settings: { ...settings, ambientVolume: 101 },
-      active,
-      cycle: paused,
-      task,
-    });
-
-    await page
-      .getByRole('link', { name: english ? 'Tasks' : 'المهام', exact: true })
-      .click();
-    await expect(page.getByText(task.title, { exact: true })).toBeVisible();
-    await expect(global).toBeVisible();
-    await page
-      .getByRole('link', { name: english ? 'Focus' : 'التركيز', exact: true })
-      .click();
-    await expect(
-      page.getByRole('alert').filter({ hasText: invalidMessage }),
-    ).toBeVisible();
-
-    // Replace only the test fixture's bad row, simulating an external repair.
-    await storedFocus(page, settings);
-    const resume = page.getByRole('button', {
-      name: english ? 'Resume' : 'استئناف',
+    const before = await readFixtureRows(page);
+    await page.goto('/focus?developmentWorkspace=legacy-copy');
+    const retry = page.getByRole('button', {
+      name: english ? 'Retry storage' : 'إعادة محاولة فتح التخزين',
       exact: true,
     });
-    if (english) {
-      await retry.press('Enter');
-      await expect(resume).toBeFocused();
-    } else {
-      await page
-        .getByRole('button', { name: 'إعادة محاولة فتح التخزين' })
-        .press('Enter');
-    }
-    await expect(resume).toBeVisible();
-    await expect(global).toBeHidden();
+    await expect(retry).toBeVisible();
+    await expect(page.getByRole('timer')).toHaveCount(0);
+    await retry.press('Enter');
+    await expect(retry).toBeVisible();
+    expect(await readFixtureRows(page)).toEqual(before);
+
+    // Repair the disposable source independently, then retry the explicit copy.
+    await storedFocus(page, settings);
+    await retry.press('Enter');
+    await expect(
+      page.getByRole('button', {
+        name: english ? 'Resume' : 'استئناف',
+        exact: true,
+      }),
+    ).toBeVisible();
     await expect(page.locator('#ambient-track')).toHaveValue('rain');
     expect(await storedFocus(page)).toEqual({
-      version: 5,
+      version: 3,
       settings,
       active,
       cycle: paused,
@@ -291,23 +247,23 @@ test('leaves loading and retries a temporary Focus snapshot read failure', async
 }) => {
   await seedWorkspace(page, false);
   await page.addInitScript(() => {
-    const transaction = IDBDatabase.prototype.transaction;
+    const get = IDBObjectStore.prototype.get;
     let fail = true;
     window.addEventListener('enable-focus-read', () => {
       fail = false;
     });
-    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+    IDBObjectStore.prototype.get = function (key) {
       if (
         fail &&
-        Array.isArray(stores) &&
-        stores.includes('activeSession') &&
-        mode === 'readonly'
+        this.name === 'deviceLocal' &&
+        key === 'focus-runtime:1' &&
+        this.transaction.mode === 'readonly'
       )
         throw new DOMException('Temporary focus read failure', 'UnknownError');
-      return transaction.call(this, stores, mode, options);
+      return get.call(this, key);
     };
   });
-  await page.goto('/focus');
+  await page.goto('/focus?developmentWorkspace=legacy-copy');
   const global = page
     .getByRole('alert')
     .filter({ hasText: 'couldn’t read workspace data' });
@@ -327,7 +283,7 @@ test('leaves loading and retries a temporary Focus snapshot read failure', async
   ).toBeFocused();
   await expect(global).toBeHidden();
   expect(await storedFocus(page)).toEqual({
-    version: 5,
+    version: 3,
     settings,
     active,
     cycle: paused,
@@ -351,7 +307,7 @@ test('reopens unavailable storage from Focus and restores the saved timer', asyn
       return open(name, version);
     };
   });
-  await page.goto('/focus');
+  await page.goto('/focus?developmentWorkspace=legacy-copy');
   const global = page
     .getByRole('alert')
     .filter({ hasText: 'couldn’t open workspace storage' });
@@ -368,7 +324,7 @@ test('reopens unavailable storage from Focus and restores the saved timer', asyn
   ).toBeFocused();
   await expect(global).toBeHidden();
   expect(await storedFocus(page)).toEqual({
-    version: 5,
+    version: 3,
     settings,
     active,
     cycle: paused,
@@ -420,7 +376,10 @@ test('repairs existing v4 metadata across concurrent Focus tabs and preserves al
   const before = await readFixtureRows(page);
   expect(before.version).toBe(4);
   const peer = await context.newPage();
-  await Promise.all([page.goto('/focus'), peer.goto('/focus')]);
+  await Promise.all([
+    page.goto('/focus?developmentWorkspace=legacy-copy'),
+    peer.goto('/focus?developmentWorkspace=legacy-copy'),
+  ]);
 
   for (const tab of [page, peer]) {
     await expect(
@@ -428,37 +387,37 @@ test('repairs existing v4 metadata across concurrent Focus tabs and preserves al
     ).toBeVisible();
     await expect(tab.getByRole('timer')).toHaveText('44:00');
     await expect(tab.locator('#ambient-track')).toHaveValue('rain');
-    await expect(tab.locator('html')).toHaveAttribute('data-theme', 'slate');
+    await expect(tab.locator('html')).toHaveAttribute(
+      'data-appearance',
+      'dark',
+    );
     await expect(tab.getByRole('alert')).toHaveCount(0);
   }
 
-  const repaired = {
-    version: 5,
-    rows: { ...before.rows, metadata: [{ ...metadata, revision: 0 }] },
-  };
-  expect(await readFixtureRows(page)).toEqual(repaired);
+  expect(await readFixtureRows(page)).toEqual(before);
   await page.reload();
   await expect(
     page.getByRole('button', { name: 'Resume', exact: true }),
   ).toBeVisible();
-  expect(await readFixtureRows(page)).toEqual(repaired);
+  expect(await readFixtureRows(page)).toEqual(before);
   await page.getByRole('link', { name: 'Tasks', exact: true }).click();
-  await expect(page.getByText(task.title, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: task.title, exact: true }),
+  ).toBeVisible();
   await page.getByRole('link', { name: 'Focus', exact: true }).click();
+  await page.bringToFront();
   await page.getByRole('button', { name: 'Resume', exact: true }).click();
   await expect(
     peer.getByRole('button', { name: 'Pause', exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(
+    page.getByRole('button', { name: 'Resume', exact: true }),
+  ).toBeVisible();
+  await peer.bringToFront();
+  await expect(
     peer.getByRole('button', { name: 'Resume', exact: true }),
   ).toBeVisible();
 
-  const { rows } = await readFixtureRows(peer);
-  expect({ ...rows, activeSession: before.rows['activeSession'] }).toEqual(
-    repaired.rows,
-  );
-  expect(rows['activeSession']).toMatchObject([
-    { id: 'active', sessionId: active.sessionId, status: 'paused' },
-  ]);
+  expect(await readFixtureRows(peer)).toEqual(before);
 });

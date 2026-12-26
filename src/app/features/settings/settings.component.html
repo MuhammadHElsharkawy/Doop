@@ -1,9 +1,9 @@
-<div class="grid gap-5">
+<div class="grid gap-3">
   @if (preferences.storageUnavailable()) {
     <p class="notice" role="alert">{{ text().storageError }}</p>
   }
-  <fieldset>
-    <legend>{{ text().appearance }}</legend>
+  <div class="preference-row" role="group" aria-labelledby="appearance-label">
+    <span id="appearance-label">{{ text().appearance }}</span>
     <div class="choices">
       @for (choice of appearances; track choice) {
         <label>
@@ -17,32 +17,43 @@
         </label>
       }
     </div>
-  </fieldset>
+  </div>
 
-  <fieldset>
-    <legend>{{ text().theme }}</legend>
-    <div class="choices">
-      @for (choice of themes; track choice) {
-        <label>
-          <input
-            type="radio"
-            name="theme"
-            [checked]="preferences.current().theme === choice"
-            (change)="preferences.set('theme', choice)"
-          />
-          <span
-            class="swatch"
-            [attr.data-theme]="choice"
-            aria-hidden="true"
-          ></span>
-          {{ text()[choice] }}
-        </label>
+  <div class="preference-row">
+    <label for="settings-week-start">{{ details().weekStarts }}</label>
+    <select
+      #weekStart
+      id="settings-week-start"
+      [disabled]="!workspaceSettings.available()"
+      (change)="workspaceSettings.changeWeekStart(weekStart.value)"
+    >
+      @for (day of workspaceSettings.weekStarts; track day.value) {
+        <option
+          [value]="day.value"
+          [selected]="workspaceSettings.weekStart() === day.value"
+        >
+          {{ details()[day.label] }}
+        </option>
       }
-    </div>
-  </fieldset>
+    </select>
+    @if (workspaceSettings.pending()?.weekStartsOn !== undefined) {
+      @if (workspaceSettings.saving()) {
+        <p class="text-sm text-muted" role="status">{{ details().saving }}</p>
+      } @else {
+        <p class="text-sm task-error" role="alert">{{ details().saveError }}</p>
+        <button
+          type="button"
+          class="task-button"
+          (click)="workspaceSettings.save(workspaceSettings.pending())"
+        >
+          {{ details().retry }}
+        </button>
+      }
+    }
+  </div>
 
-  <fieldset>
-    <legend>{{ text().language }}</legend>
+  <div class="preference-row" role="group" aria-labelledby="language-label">
+    <span id="language-label">{{ text().language }}</span>
     <div class="choices">
       @for (choice of languages; track choice) {
         <label>
@@ -58,12 +69,11 @@
         </label>
       }
     </div>
-  </fieldset>
-  <app-workspace-settings />
-  <section aria-labelledby="settings-shortcuts">
-    <h3 id="settings-shortcuts" class="font-semibold">
+  </div>
+  <details class="shortcuts">
+    <summary>
       {{ details().shortcuts }}
-    </h3>
+    </summary>
     <dl class="mt-2 grid gap-2 text-sm">
       <div>
         <dt class="font-semibold">
@@ -92,6 +102,7 @@
         <dd>{{ details().arrows }}</dd>
       </div>
     </dl>
-  </section>
-  <app-data-management />
+  </details>
+  <app-data-management [settingsPending]="workspaceSettings.unresolved()" />
+  <app-workspace-settings #workspaceSettings />
 </div>
