@@ -1,0 +1,49 @@
+# Doop D2 Habits Completion
+
+## Implemented in the v6 development app
+
+The existing shared Habit form serves both Overview and Habits. It supports binary and measurable habits, daily schedules, specific weekdays, flexible weekly schedules, and the curated Circle, Book and Walk icons. The form shows the daily target and unit only for a measurable habit and the successful-day target only for a flexible schedule.
+
+The shared tracking surface supports Add Progress and Edit Total, including historical dates. Quantities use the existing portable integer-thousandths representation with English and Arabic digit entry, exact fractional values through 999,999,999.999, and overachievement. Each date has its own total. A measurable date becomes complete at its effective target. The weekly counter uses distinct successful eligible dates and retains values above the weekly target. A filled check represents the selected date's completion, and a dashed check identifies a met weekly target on an unfinished date.
+
+The Habits page retains its selected date, week strip, picker and Today shortcut. Overview reads today's eligible habits and shares the logging controls. Management offers named move controls and preserves the committed order across the tracking groups and lifecycle changes. Habit Details exposes recorded progress, the applicable rule, target and schedule, and current and longest streaks. Flexible weekly attainment caps each eligible closed week's contribution at 100 percent, averages the eligible weeks, and excludes open and incompletely covered weeks. The metric interface is available for D4. The existing Progress report keeps its binary denominator and marks covered ranges that intersect an advanced rule as partial. This avoids counting unimplemented advanced metrics as daily misses.
+
+## Historical integrity
+
+The adapter uses the existing v6 Habit Rules, Day Totals, Icons, Order and History Epoch shapes. Older binary schedules and completions continue to supply original evidence. Rule edits close the effective interval and apply the updated rule from the current local date, preserving earlier records. Today's total is retained and reevaluated on target changes. An immediate tracking-type switch restarts today's occurrence, preserving all earlier dates. The numeric validator accepts retained evidence on a same-day archive or deletion boundary, and retains an existing total after a schedule edit when the record proves it predates the new rule. Eligibility is still checked for every write.
+
+Numeric mutations check the selected rule, epoch, workspace generation and current activity in one transaction. Add Progress applies an exact delta to the latest committed total. Edit Total also checks the total's observed revision so a stale correction cannot overwrite newer activity. A device-local operation receipt accompanies an accepted numeric submission. The order transaction checks the observed order revision and all undeleted habit IDs. Clear Completion History confirms irreversible deletion, removes the selected habit's activity, advances its epoch, and resets its tracking start in the same transaction. Older pending logging commands must refresh before proceeding. Protected Replace and Merge remain disabled. Any future merge must respect the epoch when considering activity from older exports.
+
+Backup v3 retains the portable fields, eligible progress and retained activity, order and history cutoffs. Device-local operation receipts and Undo positions stay outside the portable export. Published older backup readers and the original workspace are preserved. Testing used disposable data.
+
+## Outstanding acceptance decisions
+
+OI-04 remains open for a non-equivalent unit change while today already has a nonzero total. D2 keeps that edit gated so the recorded amount retains its original unit. OI-03 remains open when a saved week-start preference groups dates under conflicting historical weekly targets. Those historical weeks show an unavailable target and stay outside finalized attainment rather than borrowing a current setting. The current active week uses its currently effective target.
+
+Live Penpot inspection returned no connected session. Desktop and mobile documentation guided this work. Live design comparison and hands-on assistive-technology review remain in D6. Physical-device qualification remains in D7.
+
+## Verification
+
+- `npm run build` passed with a 393.10 kB initial bundle under the unchanged 400 kB warning threshold. D1 measured 386.60 kB.
+- `npm test` passed 196 tests in 21 files, including all 13 active legacy migration cases. The added tests cover exact fractional input and bounds in Arabic and English, closed-week attainment and mixed historical targets, and exclusion of advanced periods from the legacy Progress denominator. TypeScript, lint and scoped formatting checks passed.
+- `npx playwright test -c e2e/legacy-cutover/playwright.config.ts --project=chromium --workers=1 --grep 'participation ledger requires|handoff completion abort'` passed 2, failed 0, skipped 0.
+- `npx playwright test -c e2e/portable-v3/playwright.config.ts --project=chromium --workers=1 --grep 'native mixed records|published v1/v2 base|rejects malformed'` passed 3, failed 0, skipped 0.
+- The first browser launch reached its server deadline while the application had template type errors and executed no cases. After those fixes, the portable Chromium smoke passed. An early three-engine run passed the portable case in each engine and failed the Details case in each engine because the locator also matched the background date strip. The next run passed 7 and failed 2. Chromium's order test was interrupted by a local application reload, and WebKit's portable case timed out during isolated recovery. The deadline and record-equality assertions are unchanged.
+- The first broad Chromium pass recorded 15 passed, 2 failed and 2 skipped. The two failures identified keyboard actions displaced by the new menu commands and a quota injection that still targeted the legacy unwrapped record. The menu retains Edit and Archive as the first actions and the quota test now faults the same underlying v6 write. The two layout cases require the mobile project.
+
+- The two original Chromium failures passed on a focused rerun. The 320px Arabic Dark and 390px English Light Details cases passed in Chromium mobile emulation.
+- A subsequent D2 matrix passed 9 cases and failed the same cross-tab input assertion on all three engines. The transaction correctly combined both deltas and rejected the stale replacement. A binding to the live total had replaced the unsubmitted form value. The form now keeps the amount draft independently while the committed total updates.
+
+| Final browser check                                                                                                                                                 | Result                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npx playwright test e2e/d2-habits.spec.ts --project=chromium-desktop --project=webkit-mobile --project=firefox-desktop --workers=1` with `DOOP_RELEASE_BROWSERS=1` | 12 passed, 0 failed, 0 skipped. All three engines verified exact weekly progress and native canonical recovery, historical target and type changes, archive/restore and history cutoff, manual order and binary Undo, and concurrent adds versus a stale absolute edit with its input retained. |
+| `npx playwright test e2e/habit-details.spec.ts e2e/habits.spec.ts --project=chromium-desktop --workers=1 --grep 'shares creation\|keeps a failed delete'`           | 2 passed, 0 failed, 0 skipped. The focused reruns preserved the original keyboard and fault-injection assertions.                                                                                                                                                                               |
+| `npx playwright test e2e/habit-details.spec.ts --project=chromium-mobile --workers=1 --grep 'Habit Details fits'`                                                   | 2 passed, 0 failed, 0 skipped. Both layouts used browser emulation.                                                                                                                                                                                                                             |
+
+The final Progress integration rerun passed 3 cases with zero failures or skips. Run `npx playwright test e2e/d2-habits.spec.ts e2e/integrated-acceptance.spec.ts e2e/progress.spec.ts --project=chromium-desktop --workers=1 --grep 'serializes cross-tab|Overview habit|refreshes retained'` to reproduce the cross-tab, advanced-history notice, Overview and retained-task reporting checks.
+
+The selected Chromium regressions also verified Tasks ordering, task-to-Focus handoff, a Chromium Stopwatch restart, peer date selection, week-start changes, Overview tracking, DST binary correction and the existing Progress synchronization. The targeted suite covers those workflows without representing a complete browser or physical-device matrix.
+
+## Next decision
+
+D2 is ready for review. D3 — Focus completion is ready to begin. The two gated habit decisions remain documented and do not block Focus development.

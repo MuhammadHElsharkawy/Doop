@@ -1,0 +1,60 @@
+# D6 Overview development checkpoint
+
+**Review status.** D6 awaits product-owner acceptance. D7 is on hold. The owner chose a local snapshot of the interdependent workspace, features and tests on `dev/d6-checkpoint`. This branch records work in progress. Every migration, destructive operation, Merge, deployment and device-qualification gate retains its own approval requirements.
+
+## Owner directions for Overview
+
+These decisions supersede earlier layout examples for Overview. The owner authorized the compact shared forms and the deviations from the original board. Final visual acceptance and verification of the integrated candidate remain open.
+
+- Use Emerald throughout the shared identity, with Light, Dark and System appearance. Respect legacy preference data, deliberately assigned habit colors, priority colors, overdue dates and status semantics. Preserve the greeting, local date, Account and desktop Quick Actions. The serif greeting targets 72, 60, 48 and 38 CSS pixels across descending viewport widths. Let long names and Arabic text reflow.
+- Keep three Daily Summary columns. Show **Tasks**, **Habits** and **Focus**, with descriptive accessible labels, aligned values, and 16px desktop or 14px mobile icons. Show the actual duration and enabled goal together, for example **1h 25m of 2h**. Hide the goal when disabled. Preserve meaningful recorded durations.
+- The Tasks ratio counts non-deleted tasks due on the local day, including ones completed earlier. The panel shows all pending tasks. One overdue and one due today can therefore show two rows and **0 of 1**. Habits use actual date completions and eligible habits. Focus uses verified time for the day.
+- Top-align the independently sized task and habit panels. Let short lists determine height. Keep access to all rows with long-list scrolling under persistent headings on desktop and continuous page scrolling on mobile. Preserve 84px clearance after the last mobile habit row. The previous equal-height panel treatment is superseded.
+- Separate task completion from Details. Use a 4–6px title-to-metadata gap, independent High, Medium and Low treatment, and overdue styling on the date only. Keep hover, visible focus, touch, reduced motion and Undo behavior. Preserve the panel heading and divider when empty. Desktop uses the centered tinted icon treatment. Mobile uses a compact horizontal icon and message.
+- Preserve habit eligibility, actual weekly counts above target, progress rings and Undo. Open measurable logging directly in a dialog or mobile sheet. Quick additions and a custom amount increment the total. Edit Total replaces it for the selected date. Keep the draft on failed writes.
+- Quick Actions show **Task**, **Habit**, **Focus** or **مهمة**, **عادة**, **التركيز** with descriptive accessible names. Focus opens the destination without starting or interrupting a session.
+- Share the creation forms across entry points. Task creation pairs title and Add, defaults to Medium, places expected sessions beside due date and collapses Tags and Description. Habit creation pairs icon and name, offers Yes/No and Measurable, puts Target beside Unit, and exposes selected weekdays or flexible days per week under Custom. Localize the live goal summary. Collapse Description and Start date, default to local today and reveal invalid fields. Preserve the edit workflows.
+
+## Bundled habit icon registry
+
+The owner requested an expanded picker. The exact inventory below is the **candidate for review**. Leaf is the default. The existing six identifiers and outline paths are retained. Circle remains readable for existing habits. The grid supports all categories, bilingual search, keyboard selection, immediate dismissal and focus return. It scrolls independently of the search, category and close controls. Review at 320px and 390px with 44px targets and both reading directions.
+
+| Category | Bundled IDs |
+| --- | --- |
+| Health & Fitness | `walk`, `stretch`, `run`, `bike`, `weights`, `swim`, `pulse`, `sleep` |
+| Learning & Productivity | `book`, `study`, `writing`, `computer`, `language`, `checklist`, `deep-work`, `ideas` |
+| Food & Nutrition | `water`, `fruit`, `vegetables`, `meal`, `cooking`, `breakfast`, `coffee`, `milk` |
+| Mindfulness & Spirituality | `meditation`, `prayer`, `mosque`, `faith`, `journal`, `breath`, `peace`, `moon` |
+| Personal Care | `teeth`, `shower`, `hands`, `medicine`, `skin`, `hair`, `eyes`, `health-check` |
+| Lifestyle & Creativity | `leaf`, `music`, `art`, `camera`, `garden`, `cleaning`, `games`, `craft` |
+| Social & Relationships | `speech`, `phone`, `family`, `friends`, `gift`, `kindness`, `love`, `letter` |
+| General | `star`, `goal`, `flag`, `calendar`, `clock`, `home`, `savings`, `travel` |
+
+The [registry](../src/app/core/domain/habit-icons.ts) holds 64 selectable identifiers. The original six choices appear first in All. The other 58 are selected Tabler Icons v3.31.0 outlines, normalized to the shared stroke treatment. The [local SVG sprite](../src/app/shared/ui/doop-icons.svg) includes the MIT notice and attribution. No external icon service is needed.
+
+### Storage and portability
+
+IndexedDB v6 and Backup v3 keep their version numbers and record shape. Store the language-independent ID, never an external URL, SVG payload, label or filter position. A portable ID starts with an ASCII letter and contains up to 63 additional ASCII letters, digits, underscores or hyphens. Rendering uses the bundled registry. A valid, unrecognized ID uses Circle for display. Preserve its original key through unrelated edits and re-export. Reject malformed values during validation.
+
+An earlier build with a fixed allowlist can reject a workspace or backup that uses newer keys. Keep a verified export before any downgrade. Use a compatible reader to restore it. Preserve the original file if validation fails. Forward-key handling provides no permission to change the storage schema or authorize production migration.
+
+## Evidence and next decision
+
+The scope is the shared creation experience and the Overview refinements. The integrated baseline also contains unfinished work on the other destinations, storage, recovery and qualification harnesses. The development snapshot retains the existing D5 data controls, including the guarded Merge path. Treat the earlier H8 migration and Merge restrictions as explicit release review items. This checkpoint makes no feature-flag, eligibility, deployment or public-release decision.
+
+For a repeat check, use a fresh checkout and the committed lockfile. Run `npm ci`, `npm run typecheck`, `npm test`, `npm run lint`, `npm run format:check` and `npm run build`. Serve the production output on a dedicated loopback origin with application-route fallback. Set the Playwright browser cache path and the test URL to that origin. Run the two Chromium projects with one worker for the Overview spec, the picker spec and the Overview midnight fixture from the Habits spec. Use a new browser context per case.
+
+The earlier isolated Overview picker exercise covered 24 layout combinations and a restore into a fresh workspace with all 64 IDs, legacy Circle and one future ID. Those fixtures and captures stay local. The repository includes the [Overview picker regression](../e2e/habit-icon-picker.spec.ts). Reconcile the current [integrated review](DOOP_D6_FINAL_INTEGRATED_REVIEW.md) and [open issues](DOOP_OPEN_ISSUES.md) before signing off. The owner checklist, hands-on accessibility and unresolved browser findings remain open.
+
+### Checks on the staged development tree
+
+The clean test copy came from the Git index. All 326 entries matched their Git blob hashes. It used a fresh offline lockfile installation with Node 22 and npm 12. The only reused test runtime was the browser binary cache. No local database, prior build, capture or previous dependency tree was copied into the checkout.
+
+| Check | Checkpoint result |
+| --- | --- |
+| Type checking, lint, formatting | All passed in the isolated source tree. |
+| Angular unit and integration suite | 207 passed in 22 files. |
+| Production build | Passed. Initial 414.60 kB against the 400 kB warning budget. The earlier 399.54 kB measurement belongs to a previous build. |
+| Overview Playwright | 23 passed, 1 intentional duplicate matrix skip on mobile, 0 failed in the completed Chromium desktop and 320px mobile run. The initial attempt failed to launch because its browser path was relative to the checkout. The retry used the installed browser cache with fresh contexts. |
+
+The browser subset covers Overview panels, task-count eligibility, daily totals, focus recovery, popovers, measurable logging, failure recovery, local midnight and picker interaction. The full cross-browser suite, manual screen-reader checks, migration rehearsals and physical devices remain separate evidence. Preserve the historical OI-15 findings. Keep generated reports, storage profiles and raw captures outside Git.
