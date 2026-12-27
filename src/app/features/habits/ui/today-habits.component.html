@@ -12,13 +12,18 @@
       <app-habit-load-state>
         @if (feedback() === 'actionError') {
           <p class="notice task-error" role="alert">{{ text().actionError }}</p>
-        } @else if (feedback(); as result) {
-          <p class="sr-only" role="status">{{ text()[result] }}</p>
         }
+        <p class="sr-only" role="status" aria-atomic="true">
+          @if (feedback(); as result) {
+            @if (result !== 'actionError') {
+              {{ text()[result] }}
+            }
+          }
+        </p>
         @if (rows().length) {
           <ul role="list">
             @for (item of rows(); track item.habit.id) {
-              <li class="overview-habit">
+              <li class="overview-habit" [attr.data-habit-row]="item.habit.id">
                 <app-icon
                   class="overview-habit-icon"
                   [name]="overviewIcon(item.habit.id)"

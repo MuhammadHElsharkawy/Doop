@@ -15,6 +15,12 @@ The [D6 Overview checkpoint](DOOP_D6_OVERVIEW_CHECKPOINT.md) records the later o
 - Top-align the separate desktop panels. Each panel fits its contents until its own scrolling limit. Keep headings visible and every item reachable by keyboard, wheel and touch. Mobile stacks Tasks above Habits in one page scroll with 84px clearance after the last habit. Preserve scroll position across overlays.
 - **Accept** more than five tasks/habits are reachable and sorted, including future due dates. Inactive/unscheduled habits do not affect the denominator. A failed task or habit write leaves committed totals accurate. Keyboard scrolling and returning from Settings preserve usable focus.
 
+### Approved Overview feedback
+
+After a task completion commits, offer inline Undo for four seconds. Pause for hover or Undo focus and resume the remaining time. Successful Undo restores the sorted row and announces the reversal to screen readers. Preserve failed-Undo recovery and protect newer edits.
+
+Confirm saved creations with one localized toast. Show habit changes in their controls with accessible announcements. Animate only affected items after successful writes and respect reduced motion. See the [approved timings and recovery behavior](DOOP_D6_OVERVIEW_CHECKPOINT.md#overview-feedback-and-motion). Overall D6 acceptance remains open.
+
 ## Tasks
 
 | Flow | States, persistence and acceptance |

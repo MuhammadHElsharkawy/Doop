@@ -572,6 +572,112 @@ test('keeps overdue work outside the due-today ratio and wraps large summary val
   expect(valuesFit).toBe(true);
 });
 
+test('keeps keyboard Undo available until focus leaves and announces restoration to screen readers', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-11-27T17:00:00Z') });
+  await page.goto('/overview');
+  await expect(page.getByText('No pending tasks today.')).toBeVisible();
+  await populateOverview(page);
+  await page.reload();
+
+  const task = page.locator('.overview-task').first();
+  const receipt = page.locator('.overview-feedback');
+  const undo = receipt.getByRole('button', { name: 'Undo' });
+  const toast = page.locator('app-success-toast');
+  await task.locator('.task-complete').press('Space');
+  const announcement = page.locator('.overview-task-panel [role=status]');
+  await expect(announcement).toHaveText('Task completed.');
+  await page.clock.fastForward(4200);
+  await expect(undo).toBeFocused();
+  await undo.press('Enter');
+  await expect(receipt).toHaveCount(0);
+  await expect(announcement).toHaveText('Completion undone.');
+  await expect(toast).toBeEmpty();
+  await expect(page.locator('#today-tasks')).toBeFocused();
+  await expect(page.locator('.overview-task')).toHaveCount(7);
+});
+
+test('pauses the four-second receipt on hover and resumes the remaining time', async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name.endsWith('mobile'),
+    'Pointer hover requires a mouse.',
+  );
+  await page.clock.install({ time: new Date('2026-11-27T17:00:00Z') });
+  await page.goto('/overview');
+  await expect(page.getByText('No pending tasks today.')).toBeVisible();
+  await populateOverview(page);
+  await page.reload();
+  const receipt = page.locator('.overview-feedback');
+  await page.locator('.task-complete').nth(2).click();
+  await expect(receipt).toBeVisible();
+  await page.clock.fastForward(1500);
+  await receipt.hover();
+  await page.clock.fastForward(5500);
+  await expect(receipt.getByRole('button')).toBeEnabled();
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(1200);
+  await expect(receipt).toBeVisible();
+  await page.clock.fastForward(1600);
+  await expect(receipt).toHaveCount(0);
+  await expect(page.locator('.overview-task')).toHaveCount(6);
+  await page.reload();
+  await expect(page.locator('.overview-task')).toHaveCount(6);
+  await expect(receipt).toHaveCount(0);
+});
+
+test('keeps creation feedback separate from task receipts', async ({
+  page,
+}) => {
+  await page.goto('/overview');
+  await expect(page.getByText('No pending tasks today.')).toBeVisible();
+  const toast = page.locator('app-success-toast');
+  const create = overviewActions(page);
+  await create.press('Enter');
+  await page
+    .locator('#overview-create')
+    .getByRole('button', { name: 'New Task' })
+    .press('Enter');
+  await page.locator('#task-title').fill('Future review');
+  await page.locator('#task-due-date').fill('2026-11-29');
+  await page.locator('#task-title').press('Enter');
+  await expect(toast).toHaveText('Task created successfully.');
+  await expect(create).toBeFocused();
+  await expect(page.locator('.overview-task')).toHaveCount(1);
+  await expect(toast).toBeEmpty({ timeout: 6500 });
+  await expect(create).toBeFocused();
+});
+
+test('announces habit creation and subsequent toggles without inserting visible notices', async ({
+  page,
+}) => {
+  await page.goto('/overview');
+  await expect(page.getByText('No habits scheduled today.')).toBeVisible();
+  await overviewActions(page).press('Enter');
+  await page
+    .locator('#overview-create')
+    .getByRole('button', { name: 'New Habit' })
+    .press('Enter');
+  await page.locator('#habit-name').fill('Outline the day');
+  await page.locator('dialog[open] form button[type="submit"]').press('Enter');
+  const toast = page.locator('app-success-toast');
+  await expect(toast).toHaveText('Habit created successfully.');
+  await expect(overviewActions(page)).toBeFocused();
+  const habits = page.locator('app-today-habits');
+  const button = habits.locator('.habit-track');
+  const announcement = habits.getByRole('status');
+  await button.press('Enter');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(announcement).toHaveText('Habit completed.');
+  await expect(announcement).toHaveClass(/sr-only/);
+  await button.press('Space');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(announcement).toHaveText('Completion undone.');
+  await expect(button).toBeFocused();
+});
+
 test('opens the Overview logger directly and retains completion and correction', async ({
   page,
 }) => {
@@ -600,6 +706,8 @@ test('opens the Overview logger directly and retains completion and correction',
   await amount.fill('6');
   await amount.press('Enter');
   await expect(row.getByText('10/10 pages')).toBeVisible();
+  await expect(row.getByRole('status')).toHaveText('Progress saved. 10 pages');
+  await expect(row.getByRole('status')).toHaveClass(/sr-only/);
   await expect(track).toHaveClass(/is-complete/);
   await expect(track).toBeFocused();
   await expect(metric(page, 'Habits Completed')).toHaveText('4 of 7');
@@ -612,6 +720,7 @@ test('opens the Overview logger directly and retains completion and correction',
   await amount.fill('4');
   await amount.press('Enter');
   await expect(row.getByText('4/10 pages')).toBeVisible();
+  await expect(row.getByRole('status')).toHaveText('Progress saved. 4 pages');
   await expect(metric(page, 'Habits Completed')).toHaveText('3 of 7');
 });
 

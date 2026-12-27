@@ -1,6 +1,7 @@
 import { injectTaskText } from '../tasks/ui/task-messages';
 import {
   afterNextRender,
+  type AnimationCallbackEvent,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -23,6 +24,12 @@ import { LocalizationService } from '../../core/localization/localization.servic
 import { FocusHistoryService } from '../../core/persistence/focus-history.service';
 import { DurationGoalsService } from '../../core/persistence/duration-goals.service';
 import { IconComponent } from '../../shared/ui/icon.component';
+import {
+  animateReceipt,
+  collapseTask,
+  revealRow,
+} from '../../shared/ui/overview-motion';
+import { SuccessToastComponent } from '../../shared/ui/success-toast.component';
 import { HabitsService } from '../habits/application/habits.service';
 import { HabitEditorComponent } from '../habits/ui/habit-editor.component';
 import { TodayHabitsComponent } from '../habits/ui/today-habits.component';
@@ -31,6 +38,41 @@ import { TaskEditorComponent } from '../tasks/ui/task-editor.component';
 import { isOverdue } from '../tasks/domain/task-rules';
 import { TaskLoadStateComponent } from '../tasks/ui/task-load-state.component';
 import { overviewMessages } from './overview-messages';
+
+// Count only time during which Undo is available without hover or keyboard focus.
+class UndoCountdown {
+  private timer?: ReturnType<typeof setTimeout>;
+  private remaining = 0;
+  private deadline = 0;
+
+  constructor(private readonly expire: () => void) {}
+
+  start(): void {
+    this.stop();
+    this.remaining = 4000;
+    this.pause(false);
+  }
+
+  pause(paused: boolean): void {
+    if (paused && this.timer !== undefined) {
+      this.remaining = Math.max(1, this.deadline - performance.now());
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    } else if (!paused && this.timer === undefined && this.remaining > 0) {
+      this.deadline = performance.now() + this.remaining;
+      this.timer = setTimeout(() => {
+        this.stop();
+        this.expire();
+      }, this.remaining);
+    }
+  }
+
+  stop(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.remaining = 0;
+  }
+}
 
 @Component({
   selector: 'app-overview-page',
@@ -41,6 +83,7 @@ import { overviewMessages } from './overview-messages';
     HabitEditorComponent,
     TodayHabitsComponent,
     IconComponent,
+    SuccessToastComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './overview-page.component.html',
@@ -52,7 +95,7 @@ export class OverviewPageComponent {
   protected readonly focus = inject(FocusHistoryService);
   protected readonly goals = inject(DurationGoalsService);
   protected readonly calendar = inject(LocalCalendarService);
-  protected readonly habitSaved = signal(false);
+  protected readonly toast = viewChild.required(SuccessToastComponent);
   protected readonly locale = inject(LocalizationService);
   protected readonly text = injectTaskText();
   protected readonly copy = computed(
@@ -146,10 +189,18 @@ export class OverviewPageComponent {
   protected readonly isOverdue = isOverdue;
   protected readonly retryingFocus = signal(false);
   protected readonly undoTask = signal<Task | undefined>(undefined);
-  protected readonly feedback = signal<
-    'saved' | 'marked' | 'undoDone' | 'undoUnavailable' | null
-  >(null);
+  protected readonly feedback = signal<'marked' | 'undoUnavailable' | null>(
+    null,
+  );
   protected readonly failed = signal(false);
+  protected readonly animateReceipt = animateReceipt;
+  protected readonly announcement = signal<'marked' | 'undoDone' | null>(null);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly countdown = new UndoCountdown(() => this.clearReceipt());
+  private hovered = false;
+  private undoFocused = false;
+  private completedRow?: HTMLElement;
+  private departure?: Animation;
   private readonly title = inject(Title);
   private readonly injector = inject(Injector);
   private readonly tasksHeading =
@@ -182,7 +233,10 @@ export class OverviewPageComponent {
         (row ?? heading).focus({ preventScroll: true });
       });
     });
-    inject(DestroyRef).onDestroy(() => scroll.unsubscribe());
+    inject(DestroyRef).onDestroy(() => {
+      this.countdown.stop();
+      scroll.unsubscribe();
+    });
   }
 
   protected rememberTask(event: MouseEvent, id: string): void {
@@ -230,15 +284,45 @@ export class OverviewPageComponent {
     }
   }
 
-  protected async complete(task: Task, trigger: HTMLElement): Promise<void> {
+  protected hoverReceipt(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return;
+    this.hovered = event.type === 'pointerenter';
+    this.countdown.pause(this.hovered || this.undoFocused);
+  }
+
+  protected focusUndo(focused: boolean): void {
+    this.undoFocused = focused;
+    this.countdown.pause(this.hovered || focused);
+  }
+
+  protected leaveTask(event: AnimationCallbackEvent): void {
+    if (event.target !== this.completedRow) {
+      event.animationComplete();
+      return;
+    }
+    this.departure = collapseTask(event);
+    this.completedRow = undefined;
+  }
+
+  protected async complete(
+    task: Task,
+    trigger: HTMLElement,
+    keyboard: boolean,
+  ): Promise<void> {
+    this.toast().dismiss();
+    this.announcement.set(null);
     this.failed.set(false);
     try {
       const updated = await this.tasks.changeCompletion(task, true);
       if (updated) {
+        this.completedRow = trigger.closest('li') ?? undefined;
         this.undoTask.set(updated);
         this.feedback.set('marked');
+        this.announcement.set('marked');
+        this.countdown.start();
+        this.countdown.pause(this.hovered || this.undoFocused);
       }
-      this.focusAfterChange(true);
+      this.focusAfterChange(keyboard && !!updated);
     } catch {
       this.failed.set(true);
       afterNextRender(() => trigger.focus(), { injector: this.injector });
@@ -247,12 +331,21 @@ export class OverviewPageComponent {
 
   protected async undo(): Promise<void> {
     const task = this.undoTask();
-    if (!task) return;
+    if (!task || this.tasks.busy()) return;
+    this.toast().dismiss();
+    this.countdown.stop();
+    this.departure?.finish();
+    this.departure = undefined;
     this.failed.set(false);
     try {
       const updated = await this.tasks.changeCompletion(task, false, task);
-      this.undoTask.set(undefined);
-      this.feedback.set(updated ? 'undoDone' : 'undoUnavailable');
+      this.clearReceipt();
+      if (updated) {
+        this.announcement.set('undoDone');
+        this.reveal('task', updated.id);
+      } else {
+        this.feedback.set('undoUnavailable');
+      }
       this.focusAfterChange(false);
     } catch {
       this.failed.set(true);
@@ -260,9 +353,29 @@ export class OverviewPageComponent {
     }
   }
 
-  protected onSaved(): void {
+  protected onSaved(id: string): void {
     this.failed.set(false);
-    if (!this.undoTask()) this.feedback.set('saved');
+    this.toast().show(this.copy().taskCreated);
+    this.reveal('task', id);
+  }
+
+  protected onHabitSaved(id: string): void {
+    this.toast().show(this.copy().habitCreated);
+    this.reveal('habit', id);
+  }
+
+  private reveal(kind: 'task' | 'habit', id: string): void {
+    afterNextRender(() => revealRow(this.host.nativeElement, kind, id), {
+      injector: this.injector,
+    });
+  }
+
+  private clearReceipt(): void {
+    this.undoTask.set(undefined);
+    this.feedback.set(null);
+    this.announcement.set(null);
+    this.hovered = false;
+    this.undoFocused = false;
   }
 
   private focusAfterChange(preferUndo: boolean): void {
@@ -271,7 +384,9 @@ export class OverviewPageComponent {
         const target = preferUndo
           ? this.undoButton()?.nativeElement
           : undefined;
-        (target ?? this.tasksHeading().nativeElement).focus();
+        (target ?? this.tasksHeading().nativeElement).focus({
+          preventScroll: true,
+        });
       },
       { injector: this.injector },
     );

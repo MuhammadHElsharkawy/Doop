@@ -9,6 +9,7 @@ import {
   input,
   signal,
 } from '@angular/core';
+import { animateCheck } from '../../../shared/ui/overview-motion';
 import { NgTemplateOutlet } from '@angular/common';
 import type { LocalDate } from '../../../core/clock/local-date';
 import { LocalizationService } from '../../../core/localization/localization.service';
@@ -110,8 +111,10 @@ export class TodayHabitsComponent {
     const date = this.date();
     const previousFocus = trigger.ownerDocument.activeElement;
     this.outcome.set(null);
+    let saved = false;
     try {
       await this.habits.toggle(row, date, this.selected() === null);
+      saved = true;
       this.outcome.set({
         date,
         result: row.completion ? 'undoneStatus' : 'completedStatus',
@@ -136,6 +139,8 @@ export class TodayHabitsComponent {
             (button) =>
               button.dataset['habitId'] === row.habit.id && !button.disabled,
           );
+          if (saved && replacement && this.overview())
+            animateCheck(replacement);
           (replacement ?? root.querySelector<HTMLElement>('h2'))?.focus();
         },
         { injector: this.injector },

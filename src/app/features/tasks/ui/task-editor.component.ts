@@ -39,7 +39,7 @@ import { TaskFormComponent } from './task-form.component';
   `,
 })
 export class TaskEditorComponent {
-  readonly saved = output<void>();
+  readonly saved = output<string>();
   protected readonly locale = inject(LocalizationService);
   protected readonly text = injectTaskText();
   protected readonly opened = signal(false);
@@ -70,15 +70,11 @@ export class TaskEditorComponent {
     this.failed.set(false);
     try {
       const task = this.task();
+      const id = task?.id ?? (this.newId ??= this.tasks.newId());
       if (task) await this.tasks.edit(task, draft, this.generation);
-      else
-        await this.tasks.create(
-          draft,
-          (this.newId ??= this.tasks.newId()),
-          this.generation,
-        );
+      else await this.tasks.create(draft, id, this.generation);
       this.close();
-      this.saved.emit();
+      this.saved.emit(id);
     } catch {
       this.failed.set(true);
     } finally {

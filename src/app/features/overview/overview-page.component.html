@@ -6,6 +6,7 @@
   </div>
   <button
     #createButton
+    (click)="toast().dismiss()"
     type="button"
     class="icon-button create-trigger"
     [attr.aria-label]="copy().quickActions"
@@ -36,11 +37,7 @@
       type="button"
       [disabled]="habits.busy() || habits.status() !== 'ready'"
       [attr.aria-label]="copy().newHabit"
-      (click)="
-        createPanel.hidePopover();
-        habitSaved.set(false);
-        habitEditor.open(createButton)
-      "
+      (click)="createPanel.hidePopover(); habitEditor.open(createButton)"
     >
       <app-icon name="create-habit" />{{ copy().habit }}
     </button>
@@ -55,11 +52,7 @@
     </a>
   </div>
 </header>
-@if (habitSaved()) {
-  <p class="mt-2 text-sm text-muted" role="status">
-    {{ locale.habits().saved }}
-  </p>
-}
+<app-success-toast />
 
 <section class="overview-summary" aria-labelledby="daily-summary">
   <h2 #summaryHeading id="daily-summary" tabindex="-1">{{ copy().summary }}</h2>
@@ -157,20 +150,35 @@
       [attr.aria-label]="copy().todayTasks"
     >
       <app-task-load-state>
+        <p class="sr-only" role="status" aria-atomic="true">
+          @if (announcement(); as result) {
+            {{ text()[result] }}
+          }
+        </p>
         @if (feedback(); as key) {
-          <div class="overview-feedback">
+          <div
+            class="overview-feedback"
+            (pointerenter)="hoverReceipt($event)"
+            (pointerleave)="hoverReceipt($event)"
+            (animate.enter)="animateReceipt($event, true)"
+            (animate.leave)="animateReceipt($event, false)"
+          >
             @if (key === 'marked') {
               <span class="task-check is-complete" aria-hidden="true"
                 ><app-icon name="tracking-check"
               /></span>
             }
-            <span role="status">{{ text()[key] }}</span>
+            <span [attr.role]="key === 'undoUnavailable' ? 'alert' : null">{{
+              text()[key]
+            }}</span>
             @if (undoTask()) {
               <button
                 #undoButton
                 type="button"
                 class="overview-undo"
-                [disabled]="tasks.busy()"
+                [attr.aria-disabled]="tasks.busy()"
+                (focus)="focusUndo(true)"
+                (blur)="focusUndo(false)"
                 (click)="undo()"
               >
                 {{ text().undo }}
@@ -187,14 +195,18 @@
           <ul class="overview-tasks" role="list">
             @for (task of tasks.overview(); track task.id) {
               @let overdue = isOverdue(task, tasks.today());
-              <li class="overview-task">
+              <li
+                class="overview-task"
+                [attr.data-task-row]="task.id"
+                (animate.leave)="leaveTask($event)"
+              >
                 <button
                   #completeButton
                   type="button"
                   class="task-complete"
                   [disabled]="tasks.busy()"
                   [attr.aria-label]="text().complete + ' · ' + task.title"
-                  (click)="complete(task, completeButton)"
+                  (click)="complete(task, completeButton, $event.detail === 0)"
                 >
                   <span class="task-check" aria-hidden="true"></span>
                 </button>
@@ -268,5 +280,5 @@
   </app-today-habits>
 </div>
 
-<app-task-editor #editor (saved)="onSaved()" />
-<app-habit-editor #habitEditor (saved)="habitSaved.set(true)" />
+<app-task-editor #editor (saved)="onSaved($event)" />
+<app-habit-editor #habitEditor (saved)="onHabitSaved($event)" />

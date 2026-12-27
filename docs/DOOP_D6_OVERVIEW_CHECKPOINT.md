@@ -1,6 +1,6 @@
 # D6 Overview development checkpoint
 
-**Review status.** D6 awaits product-owner acceptance. D7 is on hold. The owner chose a local snapshot of the interdependent workspace, features and tests on `dev/d6-checkpoint`. This branch records work in progress. Every migration, destructive operation, Merge, deployment and device-qualification gate retains its own approval requirements.
+**Review status.** The product owner approved the [Overview feedback and motion refinements](#overview-feedback-and-motion). D6 as a whole awaits acceptance. D7 is on hold. The integrated development branch is `dev/d6-checkpoint`. Every migration, destructive operation, Merge, deployment and device-qualification gate retains its own approval requirements.
 
 ## Owner directions for Overview
 
@@ -14,6 +14,25 @@ These decisions supersede earlier layout examples for Overview. The owner author
 - Preserve habit eligibility, actual weekly counts above target, progress rings and Undo. Open measurable logging directly in a dialog or mobile sheet. Quick additions and a custom amount increment the total. Edit Total replaces it for the selected date. Keep the draft on failed writes.
 - Quick Actions show **Task**, **Habit**, **Focus** or **مهمة**, **عادة**, **التركيز** with descriptive accessible names. Focus opens the destination without starting or interrupting a session.
 - Share the creation forms across entry points. Task creation pairs title and Add, defaults to Medium, places expected sessions beside due date and collapses Tags and Description. Habit creation pairs icon and name, offers Yes/No and Measurable, puts Target beside Unit, and exposes selected weekdays or flexible days per week under Custom. Localize the live goal summary. Collapse Description and Start date, default to local today and reveal invalid fields. Preserve the edit workflows.
+
+## Overview feedback and motion
+
+**Product-owner decision.** The owner approved these Overview refinements on `dev/d6-checkpoint`. Approval covers this interaction change only. D6 acceptance remains open and D7 stays on hold.
+
+- After a saved completion, show the inline check, “Task completed.” and Undo for four seconds. Hovering the receipt or focusing Undo pauses the countdown. Resume the remaining time when both conditions clear. Keyboard completion focuses Undo. A subsequent completion replaces the receipt and restarts the window.
+- On successful Undo, restore the task in its normal sort position and announce the reversal to screen readers. Omit the visible reversal toast. Keep failed Undo errors and retry actions available. If another edit invalidates Undo, preserve the newer record and explain how to check Tasks. Completed tasks remain reopenable there after expiry.
+- After a successful save, show “Task created successfully.” or “Habit created successfully.” for about four seconds, including when the item is outside today's list. Keep one localized toast at a time. Preserve focus, failed drafts and recovery actions.
+- Show binary changes through the check and status, and measurable changes through the total and ring. Announce changes to assistive technology without adding visible success messages.
+
+Use a 200 ms entrance and 150 ms exit for creation toasts. Fold the receipt over 200 ms and completed tasks over 200 ms. Expand restored and newly eligible rows over 220 ms. Use 180 ms for habit checks and 300 ms for progress. Animate only affected items after persistence. Skip motion for reduced-motion preferences, initial load, reload and unrelated updates. Preserve list identity, scroll position and keyboard access.
+
+### Feedback and motion verification
+
+The approval build passed with an initial bundle of **420.32 kB**, **20.32 kB above the 400 kB warning budget**. Keep the warning open and retain the existing budget. Type checking, source lint excluding generated output, scoped formatting and all 207 unit and integration tests passed.
+
+The focused Chromium regression run had 34 passes and two planned mobile skips for the self-sized layout matrix and pointer hover. Isolated checks covered 48 combinations of 1440px, 390px and 320px, English and Arabic, Light, Dark and both System preferences, with normal and reduced motion. Additional fixtures exercised failed writes, retry, stale Undo, reload and reopening from Tasks.
+
+Technical verification remains open. Repeat the clean-checkout checks below, reconcile the full browser matrix and OI-15 failures, and complete manual screen-reader, zoom, physical-device and migration checks. Keep the existing data-safety and release gates in force.
 
 ## Mobile Settings access
 

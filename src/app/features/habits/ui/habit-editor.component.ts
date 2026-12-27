@@ -43,7 +43,7 @@ import { HabitFormComponent } from './habit-form.component';
   `,
 })
 export class HabitEditorComponent {
-  readonly saved = output<void>();
+  readonly saved = output<string>();
   protected readonly locale = inject(LocalizationService);
   protected readonly text = this.locale.habits;
   protected readonly history = signal<HabitHistory | null>(null);
@@ -82,7 +82,7 @@ export class HabitEditorComponent {
         this.generation,
       );
       this.dialog().close();
-      this.saved.emit();
+      this.saved.emit(this.ids.habit);
     } catch {
       this.failed.set(true);
     } finally {

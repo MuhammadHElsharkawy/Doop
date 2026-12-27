@@ -10,6 +10,10 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import {
+  animateCheck,
+  animateProgress,
+} from '../../../shared/ui/overview-motion';
 import { NgTemplateOutlet } from '@angular/common';
 import { IconComponent } from '../../../shared/ui/icon.component';
 import { OverviewHabitLogComponent } from './overview-habit-log.component';
@@ -76,26 +80,28 @@ export function weeklyGoalAttained(row: ScheduledHabit): boolean {
                   <app-icon name="tracking-attained" />
                 }
               </span>
-            } @else {
-              <svg
-                class="measurement-ring"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <circle class="measurement-track" cx="12" cy="12" r="9.25" />
-                @if (fraction() > 0) {
-                  <circle
-                    class="measurement-arc"
-                    cx="12"
-                    cy="12"
-                    r="9"
-                    pathLength="1"
-                    [attr.stroke-dasharray]="fraction() + ' 1'"
-                    transform="rotate(-90 12 12)"
-                  />
-                }
-              </svg>
             }
+            <svg
+              [class.covered]="row().done || attained()"
+              class="measurement-ring"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <circle class="measurement-track" cx="12" cy="12" r="9.25" />
+              <circle
+                [class.measurement-arc]="
+                  fraction() > 0 && !row().done && !attained()
+                "
+                class="measurement-value"
+                [attr.opacity]="fraction() > 0 ? 1 : 0"
+                cx="12"
+                cy="12"
+                r="9"
+                pathLength="1"
+                [attr.stroke-dasharray]="fraction() + ' 1'"
+                transform="rotate(-90 12 12)"
+              />
+            </svg>
           </button>
         </div>
         @if (entry(); as selected) {
@@ -124,13 +130,21 @@ export function weeklyGoalAttained(row: ScheduledHabit): boolean {
     @if (invalid()) {
       <p class="task-error" role="alert">{{ text().quantityError }}</p>
     }
-    @if (outcome(); as result) {
-      <p
-        [class.sr-only]="compact() && result === 'progressSaved'"
-        [attr.role]="result === 'actionError' ? 'alert' : 'status'"
-      >
-        {{ text()[result] }}
+    @if (compact()) {
+      <p class="sr-only" role="status" aria-atomic="true">
+        @if (outcome() === 'progressSaved' && row().rule?.target; as target) {
+          {{ text().progressSaved }}
+          <bdi>{{ number((row().total?.total ?? 0) / 1000) }}</bdi>
+          {{ target.unit.label }}
+        }
       </p>
+    }
+    @if (outcome(); as result) {
+      @if (!compact() || result === 'actionError') {
+        <p [attr.role]="result === 'actionError' ? 'alert' : 'status'">
+          {{ text()[result] }}
+        </p>
+      }
     }
 
     <ng-template #weekly>
@@ -252,7 +266,10 @@ export class HabitProgressComponent {
     return this.format().format(value);
   }
 
+  private previousFraction = 0;
+
   protected showLog(): void {
+    this.previousFraction = this.fraction();
     this.outcome.set(null);
     this.entry.set({ row: this.row(), date: this.date() });
   }
@@ -260,9 +277,20 @@ export class HabitProgressComponent {
   protected closeLog(saved: boolean): void {
     this.entry.set(null);
     if (saved) this.outcome.set('progressSaved');
-    afterNextRender(() => this.compactTrigger()?.nativeElement.focus(), {
-      injector: this.injector,
-    });
+    afterNextRender(
+      () => {
+        const trigger = this.compactTrigger()?.nativeElement;
+        if (!trigger) return;
+        trigger.focus({ preventScroll: true });
+        if (saved) {
+          animateProgress(trigger, this.previousFraction, this.fraction());
+          if (this.row().done || this.attained()) animateCheck(trigger);
+        }
+      },
+      {
+        injector: this.injector,
+      },
+    );
   }
 
   protected open(mode: 'add' | 'edit') {
