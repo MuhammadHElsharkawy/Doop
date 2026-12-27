@@ -37,7 +37,7 @@ test('creates from Overview, completes and undoes, and manages the same task fro
     preview.getByRole('button', { name: /^(Edit|Delete)/ }),
   ).toHaveCount(0);
 
-  await preview.getByRole('button', { name: /Mark complete/ }).click();
+  await preview.getByRole('button', { name: /Mark complete/ }).press('Space');
   await expect(
     preview.getByRole('heading', { name: 'Read project notes' }),
   ).toBeHidden();
@@ -48,9 +48,7 @@ test('creates from Overview, completes and undoes, and manages the same task fro
     preview.getByRole('heading', { name: 'Read project notes' }),
   ).toBeVisible();
   const summary = page.getByRole('region', { name: 'Daily Summary' });
-  await expect(
-    summary.getByText('0 of 0', { exact: true }).first(),
-  ).toBeVisible();
+  await expect(summary.locator('dd').first()).toHaveText('0 of 1');
 
   await page
     .getByRole('navigation', { name: 'Main navigation' })

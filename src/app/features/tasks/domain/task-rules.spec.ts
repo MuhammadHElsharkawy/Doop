@@ -7,7 +7,7 @@ import type {
 import {
   countTaskSessions,
   isOverdue,
-  selectDueTodayTotals,
+  selectOverviewWorkload,
   selectTasks,
   selectTodayTasks,
   validateTaskDraft,
@@ -139,30 +139,54 @@ it('includes all pending tasks on Overview in priority then due-date order', () 
   ]);
 });
 
-it('counts only non-deleted tasks due on the requested day, even when finished earlier', () => {
+it('uses the Overview pending rows and current local completions regardless of due date', () => {
+  const midnight = toIsoInstant(new Date(2026, 5, 2));
+  const completed = task('completed', {
+    status: 'completed',
+    completedAt: midnight,
+  });
   const records = [
-    task('pending', { dueDate: today }),
-    task('finished earlier', {
-      dueDate: today,
-      status: 'completed',
-      completedAt: toIsoInstant(new Date('2026-06-01T12:00:00Z')),
-    }),
-    task('deleted', { dueDate: today, deletedAt: now }),
-    task('undated', { status: 'completed', completedAt: now }),
     task('overdue', { dueDate: yesterday }),
+    task('today', { dueDate: today }),
+    task('undated'),
     task('future', { dueDate: day('2026-06-03') }),
+    completed,
+    { ...completed, id: 'late', dueDate: yesterday },
+    { ...completed, id: 'early', dueDate: day('2026-06-03') },
+    { ...completed, id: 'deleted', deletedAt: now },
+    task('removed', { deletedAt: now }),
+    {
+      ...completed,
+      id: 'prior',
+      dueDate: today,
+      completedAt: toIsoInstant(new Date(2026, 5, 1, 23, 59, 59, 999)),
+    },
   ];
-  expect(selectDueTodayTotals(records, today)).toEqual({
-    completed: 1,
-    total: 2,
-  });
-  expect(selectDueTodayTotals(records, day('2026-06-03'))).toEqual({
+  const result = selectOverviewWorkload(records, today);
+  expect(result.pending).toEqual(selectTodayTasks(records, today));
+  expect(result.totals).toEqual({ completed: 3, total: 7 });
+  expect(selectOverviewWorkload(records, day('2026-06-03')).totals).toEqual({
     completed: 0,
-    total: 1,
+    total: 4,
   });
-  expect(selectDueTodayTotals(records, day('2026-06-04'))).toEqual({
+});
+
+it('handles empty, finished and reopened workloads', () => {
+  const closed = task('only', {
+    status: 'completed',
+    completedAt: toIsoInstant(new Date(2026, 5, 2, 12)),
+  });
+  expect(selectOverviewWorkload([], today).totals).toEqual({
     completed: 0,
     total: 0,
+  });
+  expect(selectOverviewWorkload([closed], today).totals).toEqual({
+    completed: 1,
+    total: 1,
+  });
+  expect(selectOverviewWorkload([task(closed.id)], today).totals).toEqual({
+    completed: 0,
+    total: 1,
   });
 });
 

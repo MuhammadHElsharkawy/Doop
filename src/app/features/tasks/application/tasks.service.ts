@@ -23,9 +23,8 @@ import {
   isExpectedSessions,
   parseTaskTitle,
   priorities,
+  selectOverviewWorkload,
   selectTasks,
-  selectDueTodayTotals,
-  selectTodayTasks,
   sorts,
   type TaskDraft,
   type TaskFilter,
@@ -191,14 +190,13 @@ export class TasksService {
       throw error;
     }
   }
-  readonly overview = computed(() =>
-    selectTodayTasks(this.records(), this.today()),
+  private readonly workload = computed(() =>
+    selectOverviewWorkload(this.records(), this.today()),
   );
+  readonly overview = computed(() => this.workload().pending);
   readonly available = this.records.asReadonly();
-  readonly dueToday = computed(() =>
-    this.status() === 'ready'
-      ? selectDueTodayTotals(this.records(), this.today())
-      : null,
+  readonly overviewTotals = computed(() =>
+    this.status() === 'ready' ? this.workload().totals : null,
   );
   readonly counts = computed(() => {
     const total = this.records().length;

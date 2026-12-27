@@ -1,4 +1,8 @@
-import { isLocalDate, type LocalDate } from '../../../core/clock/local-date';
+import {
+  isLocalDate,
+  projectLocalDate,
+  type LocalDate,
+} from '../../../core/clock/local-date';
 import { countsTowardFocus } from '../../../core/domain/focus-metrics';
 import type {
   FocusSession,
@@ -82,14 +86,24 @@ export function selectTodayTasks(
   return selectTasks(tasks, today, 'pending', 'priority');
 }
 
-export function selectDueTodayTotals(tasks: readonly Task[], today: LocalDate) {
-  const due = tasks.filter(
-    (task) => task.deletedAt === null && task.dueDate === today,
-  );
-  return {
-    total: due.length,
-    completed: due.filter((task) => task.status === 'completed').length,
-  };
+export function selectOverviewWorkload(
+  tasks: readonly Task[],
+  today: LocalDate,
+) {
+  const pending = selectTodayTasks(tasks, today);
+  // One current record per task ID, regardless of how often it was reopened.
+  let completed = 0;
+  for (const task of tasks) {
+    if (
+      task.deletedAt === null &&
+      task.status === 'completed' &&
+      task.completedAt !== null &&
+      projectLocalDate(new Date(task.completedAt)) === today
+    ) {
+      completed++;
+    }
+  }
+  return { pending, totals: { completed, total: completed + pending.length } };
 }
 
 export function countTaskSessions(

@@ -67,8 +67,8 @@
         <span class="sr-only">{{ copy().tasksCompleted }}</span>
       </dt>
       <dd>
-        @if (tasks.dueToday(); as due) {
-          {{ ratio(due) }}
+        @if (tasks.overviewTotals(); as totals) {
+          {{ ratio(totals) }}
         } @else {
           <span aria-hidden="true">—</span
           ><span class="sr-only">{{ copy().unavailable }}</span>

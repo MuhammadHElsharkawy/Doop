@@ -16,7 +16,7 @@ The [design and accessibility audit](DOOP_D6_DESIGN_ACCESSIBILITY_AUDIT.md) reco
 ## Overview checkpoint review
 
 - [ ] At desktop, tablet, 390px and 320px, compare long greetings, three metric columns, duration goal states, task metadata and short or empty panels. Include both directions and all appearance modes.
-- [ ] Confirm an overdue row can coexist with a due-today denominator of one. Test completion, Undo, logging above target, correction and failed writes.
+- [ ] Verify [Daily Summary task counts](DOOP_D6_OVERVIEW_CHECKPOINT.md#daily-summary-task-workload) through overdue and undated completions, creation and Undo. Check local midnight, a peer tab and failed writes. Test habit logging above target and correction.
 - [ ] Confirm the compact shared creation flows, keyboard return and draft retention. Verify the Focus action preserves timer state.
 - [ ] Review the eight groups of eight icons, their bilingual labels, Leaf default, legacy Circle and unknown-ID behavior. Confirm the older-reader limitation before distributing workspaces or backups.
 - [ ] Revisit assistive technology, zoom, visual gaps and outstanding browser failures. Record the owner decision separately. **D6 pending. D7 on hold.**

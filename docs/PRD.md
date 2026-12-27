@@ -320,8 +320,8 @@ Display exactly three primary metrics:
   -----------------------------------------------------------------------
   Metric                              Definition
   ----------------------------------- -----------------------------------
-  Tasks Completed                     Number of tasks due today that are
-                                      completed / total tasks due today
+  Tasks Completed                     Tasks completed today / (tasks
+                                      completed today + pending rows)
 
   Habits Completed                    Completed habits / active habits
                                       scheduled for today
@@ -335,13 +335,10 @@ Display exactly three primary metrics:
 Rules:
 
 -   Daily calculations use the user's local calendar date.
--   Tasks without a due date and overdue tasks can appear in the task
-    list but are not included in the denominator for the Tasks Completed
-    metric.
--   A task due today contributes to the denominator whether it is
-    pending or completed.
--   A task completed before today but due today remains a completed task
-    in the due-today metric.
+-   Count each non-deleted task currently completed on the local day
+    once. Add all pending Overview tasks to this count for the denominator,
+    including overdue, due-today, undated and future-dated tasks.
+    See the [D6 product decision](DOOP_D6_OVERVIEW_CHECKPOINT.md#daily-summary-task-workload).
 -   Habit totals include only active habits scheduled for the current
     local date.
 -   Focus Time includes naturally completed Pomodoro focus sessions and
@@ -1884,7 +1881,7 @@ The MVP is ready when the following are satisfied.
 
 -   [ ] Daily Summary displays Tasks Completed, Habits Completed, and
     Focus Time.
--   [ ] Tasks Completed uses tasks due today as its denominator.
+-   [ ] Tasks Completed counts today's current completions over those completions plus all pending Overview tasks.
 -   [ ] Habits Completed uses active habits scheduled today.
 -   [ ] Focus Time includes completed Pomodoro focus sessions and saved
     Stopwatch sessions.

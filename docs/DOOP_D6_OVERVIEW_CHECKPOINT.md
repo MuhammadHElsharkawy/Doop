@@ -8,12 +8,20 @@ These decisions supersede earlier layout examples for Overview. The owner author
 
 - Use Emerald throughout the shared identity, with Light, Dark and System appearance. Respect legacy preference data, deliberately assigned habit colors, priority colors, overdue dates and status semantics. Preserve the greeting, local date, direct mobile Settings access and desktop Quick Actions. The serif greeting targets 72, 60, 48 and 38 CSS pixels across descending viewport widths. Let long names and Arabic text reflow.
 - Keep three Daily Summary columns. Show **Tasks**, **Habits** and **Focus**, with descriptive accessible labels, aligned values, and 16px desktop or 14px mobile icons. Show the actual duration and enabled goal together, for example **1h 25m of 2h**. Hide the goal when disabled. Preserve meaningful recorded durations.
-- The Tasks ratio counts non-deleted tasks due on the local day, including ones completed earlier. The panel shows all pending tasks. One overdue and one due today can therefore show two rows and **0 of 1**. Habits use actual date completions and eligible habits. Focus uses verified time for the day.
+- Daily Summary uses the [approved Overview task workload](#daily-summary-task-workload). Habits use actual date completions and eligible habits. Focus uses verified time for the day.
 - Top-align the independently sized task and habit panels. Let short lists determine height. Keep access to all rows with long-list scrolling under persistent headings on desktop and continuous page scrolling on mobile. Preserve 84px clearance after the last mobile habit row. The previous equal-height panel treatment is superseded.
 - Separate task completion from Details. Use a 4–6px title-to-metadata gap, independent High, Medium and Low treatment, and overdue styling on the date only. Keep hover, visible focus, touch, reduced motion and Undo behavior. Preserve the panel heading and divider when empty. Desktop uses the centered tinted icon treatment. Mobile uses a compact horizontal icon and message.
 - Preserve habit eligibility, actual weekly counts above target, progress rings and Undo. Open measurable logging directly in a dialog or mobile sheet. Quick additions and a custom amount increment the total. Edit Total replaces it for the selected date. Keep the draft on failed writes.
 - Quick Actions show **Task**, **Habit**, **Focus** or **مهمة**, **عادة**, **التركيز** with descriptive accessible names. Focus opens the destination without starting or interrupting a session.
 - Share the creation forms across entry points. Task creation pairs title and Add, defaults to Medium, places expected sessions beside due date and collapses Tags and Description. Habit creation pairs icon and name, offers Yes/No and Measurable, puts Target beside Unit, and exposes selected weekdays or flexible days per week under Custom. Localize the live goal summary. Collapse Description and Start date, default to local today and reveal invalid fields. Preserve the edit workflows.
+
+## Daily Summary task workload
+
+**Product-owner-approved deviation from Penpot.** The Tasks fraction now reflects the workload in Overview. Count each non-deleted task whose current status is completed and whose latest completion falls on the current local date. Add the number of pending rows in Today's Tasks to obtain the denominator. This includes overdue, due-today, undated and future-dated rows. Changing a due date alone does not change the count.
+
+Use committed task records. Reopening restores a pending row, and repeating a completion counts the task once. Earlier completions drop out at local midnight. Deletion removes the task from both counts. Preserve completion events for Progress. The existing layout, ordering, Undo, Habits and Focus rules continue to apply.
+
+With seven pending tasks, completing an overdue task and then an undated task changes **0 of 7** to **1 of 7** and **2 of 7**. Creating an eligible task yields **2 of 8**. Undoing the last completion yields **1 of 8**. The [Overview regression](../e2e/overview.spec.ts) covers this sequence with isolated records. D6 review remains pending and D7 stays on hold.
 
 ## Overview feedback and motion
 

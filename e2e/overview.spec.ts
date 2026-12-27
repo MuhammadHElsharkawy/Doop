@@ -5,7 +5,7 @@ import {
   themes,
   type Preferences,
 } from '../src/app/core/preferences/preferences.contract';
-import { openSettings, overviewActions } from './shell-actions';
+import { openSettings, overviewActions, taskRowAction } from './shell-actions';
 import { readFocus } from './focus-native';
 
 test.use({ timezoneId: 'Africa/Cairo' });
@@ -391,6 +391,9 @@ test('renders all eligible rows across the Overview reflow and appearance matrix
             ? ['Tasks', 'Habits', 'Focus']
             : ['المهام', 'العادات', 'التركيز'],
         );
+        await expect(metrics.locator('dd').first()).toHaveText(
+          language === 'en' ? '0 of 7' : '0 من 7',
+        );
         await expect(metrics.locator('.focus-value')).toHaveText(
           language === 'en' ? '1h 25m of 2h' : '1 س 25 د من 2 س',
         );
@@ -498,7 +501,93 @@ test('renders all eligible rows across the Overview reflow and appearance matrix
   }
 });
 
-test('keeps overdue work outside the due-today ratio and wraps large summary values', async ({
+test('tracks the committed Overview workload across tabs, edits, retries and reload', async ({
+  page,
+  context,
+}) => {
+  const time = new Date('2026-11-27T17:00:00Z');
+  await page.clock.setFixedTime(time);
+  await page.goto('/overview');
+  const count = metric(page, 'Tasks Completed');
+  await expect(count).toHaveText('0 of 0');
+  const titles = await populateOverview(page);
+  await page.reload();
+  await expect(count).toHaveText('0 of 7');
+  const peer = await context.newPage();
+  await peer.clock.setFixedTime(time);
+  await peer.goto('/overview');
+  const other = metric(peer, 'Tasks Completed');
+  await expect(other).toHaveText('0 of 7');
+  const complete = (title: string) =>
+    page
+      .getByRole('button', { name: 'Mark complete · ' + title })
+      .press('Space');
+  const undo = page.locator('.overview-undo');
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'tasks') {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('Isolated write failure', 'QuotaExceededError');
+      }
+      return put.apply(this, args);
+    };
+  });
+  const error = page.locator('.overview-task-panel [role=alert]');
+  await complete(titles[0]);
+  await expect(error).toBeVisible();
+  await expect(count).toHaveText('0 of 7');
+  await complete(titles[0]);
+  await expect(count).toHaveText('1 of 7');
+  await complete(titles[4]);
+  await expect(count).toHaveText('2 of 7');
+  await expect(other).toHaveText('2 of 7');
+
+  await overviewActions(peer).press('Enter');
+  await peer
+    .locator('#overview-create')
+    .getByRole('button', { name: 'New Task' })
+    .press('Enter');
+  await peer.locator('#task-title').fill('Future review');
+  await peer.locator('#task-due-date').fill('2026-11-29');
+  await peer.locator('#task-title').press('Enter');
+  await expect(count).toHaveText('2 of 8');
+  await undo.press('Enter');
+  await expect(other).toHaveText('1 of 8');
+  await expect(count).toHaveText('1 of 8');
+  await complete(titles[4]);
+  await expect(other).toHaveText('2 of 8');
+  await page.reload();
+  await expect(count).toHaveText('2 of 8');
+
+  await peer.goto('/tasks');
+  await peer.getByLabel('Filter', { exact: true }).selectOption('completed');
+  await peer.getByRole('button', { name: 'Reopen · ' + titles[4] }).click();
+  await expect(count).toHaveText('1 of 8');
+  await peer.getByLabel('Filter', { exact: true }).selectOption('all');
+  await (await taskRowAction(peer, 'Edit', 'Future review')).click();
+  const edit = peer.getByRole('dialog', { name: 'Edit task' });
+  await edit.getByLabel('Due date').fill('2026-11-26');
+  await edit.getByRole('button', { name: 'Save task' }).click();
+  await expect(
+    page.locator('[data-task-row]').filter({ hasText: 'Future review' }),
+  ).toContainText('Overdue');
+  await expect(count).toHaveText('1 of 8');
+  await (await taskRowAction(peer, 'Delete', 'Future review')).click();
+  await peer
+    .getByRole('dialog', { name: 'Delete task' })
+    .getByRole('button', { name: 'Delete task' })
+    .click();
+  await expect(count).toHaveText('1 of 7');
+  await (await taskRowAction(peer, 'Delete', titles[0])).click();
+  await peer
+    .getByRole('dialog', { name: 'Delete task' })
+    .getByRole('button', { name: 'Delete task' })
+    .click();
+  await expect(count).toHaveText('0 of 6');
+});
+
+test('includes overdue work in the task ratio and wraps large summary values', async ({
   page,
 }) => {
   const date = '2026-11-27';
@@ -532,13 +621,13 @@ test('keeps overdue work outside the due-today ratio and wraps large summary val
     'Overdue work',
     'Due today',
   ]);
-  await expect(metric(page, 'Tasks Completed')).toHaveText('0 of 1');
+  await expect(metric(page, 'Tasks Completed')).toHaveText('0 of 2');
   await expect(summary(page).locator('.focus-value')).toHaveText(
     '25 min goal 2h',
   );
 
   await page.getByRole('button', { name: /Mark complete.*Due today/ }).click();
-  await expect(metric(page, 'Tasks Completed')).toHaveText('1 of 1');
+  await expect(metric(page, 'Tasks Completed')).toHaveText('1 of 2');
   await write(page, {
     tasks: Array.from({ length: 128 }, (_, index) => ({
       ...task,
@@ -560,7 +649,7 @@ test('keeps overdue work outside the due-today ratio and wraps large summary val
   });
   await page.setViewportSize({ width: 320, height: 844 });
   await page.reload();
-  await expect(metric(page, 'Tasks Completed')).toHaveText('129 of 129');
+  await expect(metric(page, 'Tasks Completed')).toHaveText('129 of 130');
   await expect(summary(page).locator('.focus-value')).toHaveText(
     '32h 25m goal 2h',
   );
@@ -896,7 +985,7 @@ test('opens mobile Settings from the Arabic Overview header at 320px', async ({
   await expect(gear).toBeFocused();
 });
 
-test('updates due-today task and focus totals at local midnight while preserving stored dates', async ({
+test('updates task workload and focus totals at local midnight while preserving stored dates', async ({
   page,
 }) => {
   await page.clock.install({ time: new Date('2026-03-07T21:59:00Z') });
@@ -920,7 +1009,8 @@ test('updates due-today task and focus totals at local midnight while preserving
         title: 'Previous day',
         dueDate: '2026-03-07',
         status: 'completed',
-        completedAt: createdAt,
+        updatedAt: '2026-03-07T21:58:00.000Z',
+        completedAt: '2026-03-07T21:58:00.000Z',
       },
       { ...base, id: 'new-due', title: 'Read notes', dueDate: '2026-03-08' },
       { ...base, id: 'undated', title: 'Undated', dueDate: null },
@@ -943,22 +1033,22 @@ test('updates due-today task and focus totals at local midnight while preserving
     ],
   });
   await page.reload();
-  await expect(metric(page, 'Tasks Completed')).toHaveText('1 of 1');
+  await expect(metric(page, 'Tasks Completed')).toHaveText('1 of 3');
   await expect(metric(page, 'Focus Time')).toContainText('1 min');
   await page.clock.fastForward(65_000);
   await expect(page.locator('main header time')).toHaveAttribute(
     'datetime',
     '2026-03-08',
   );
-  await expect(metric(page, 'Tasks Completed')).toHaveText('0 of 1');
+  await expect(metric(page, 'Tasks Completed')).toHaveText('0 of 2');
   await expect(metric(page, 'Focus Time')).toContainText('0 sec');
   const mark = page.getByRole('button', { name: 'Mark complete · Read notes' });
   await mark.press('Enter');
-  await expect(metric(page, 'Tasks Completed')).toHaveText('1 of 1');
+  await expect(metric(page, 'Tasks Completed')).toHaveText('1 of 2');
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   await expect(undo).toBeFocused();
   await undo.press('Enter');
-  await expect(metric(page, 'Tasks Completed')).toHaveText('0 of 1');
+  await expect(metric(page, 'Tasks Completed')).toHaveText('0 of 2');
   await expect(page.locator('#today-tasks')).toBeFocused();
 });
 
