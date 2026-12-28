@@ -112,13 +112,8 @@ button.day-check:hover {
 }
 
 .overview-habits-scroll {
-  min-block-size: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
   margin-inline: -0.4375rem;
   padding-inline: 0.4375rem;
-  scroll-padding-block: 0.25rem;
 }
 
 .overview-habit {
@@ -148,19 +143,6 @@ button.day-check:hover {
 
 .overview-measurable {
   grid-column: 2 / -1;
-}
-
-@media (min-width: 64rem) {
-  .overview-habits-scroll {
-    max-block-size: min(24.375rem, 60dvh);
-  }
-}
-
-@media (max-width: 63.999rem) {
-  .overview-habits-scroll {
-    overflow: visible;
-    overscroll-behavior: auto;
-  }
 }
 
 @media (max-width: 47.999rem) {

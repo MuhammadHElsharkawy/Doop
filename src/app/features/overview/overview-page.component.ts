@@ -124,16 +124,13 @@ export class OverviewPageComponent {
   private readonly formatCompactDuration = computed(() => {
     const language = this.locale.language();
     const compact = focusDurationFormatter(language, 'narrow');
-    const minutes = new Intl.NumberFormat(language, {
+    const zeroMinutes = new Intl.NumberFormat(language, {
       style: 'unit',
       unit: 'minute',
-      unitDisplay: 'short',
-    });
+      unitDisplay: 'narrow',
+    }).format(0);
     return (seconds: number) => {
-      const duration =
-        seconds < 3600 && seconds % 60 === 0
-          ? minutes.format(seconds / 60)
-          : compact(seconds);
+      const duration = seconds === 0 ? zeroMinutes : compact(seconds);
       return duration.replace(/(\p{N})\s+(?=\p{L})/gu, '$1\u00a0');
     };
   });
@@ -159,10 +156,7 @@ export class OverviewPageComponent {
       .replace('{target}', spoken(target));
     return {
       duration,
-      target: {
-        text: suffix.replace('{target}', compact(target)),
-        separate: includesUnverifiedTime,
-      },
+      target: suffix.replace('{target}', compact(target)),
       description: includesUnverifiedTime
         ? description + '. ' + progress
         : progress,
@@ -205,8 +199,6 @@ export class OverviewPageComponent {
   private readonly injector = inject(Injector);
   private readonly tasksHeading =
     viewChild.required<ElementRef<HTMLHeadingElement>>('tasksHeading');
-  private readonly tasksScroll =
-    viewChild.required<ElementRef<HTMLElement>>('tasksScroll');
   private readonly undoButton =
     viewChild<ElementRef<HTMLButtonElement>>('undoButton');
 
@@ -217,7 +209,7 @@ export class OverviewPageComponent {
     const scroll = inject(Router).events.subscribe((event) => {
       const window = this.document.defaultView;
       const origin = window?.history.state?.overviewTaskOrigin as
-        { id: string; top: number; panelTop?: number } | undefined;
+        { id: string; top: number } | undefined;
       if (!(event instanceof Scroll) || !event.position || !window || !origin)
         return;
       window.requestAnimationFrame(() => {
@@ -228,8 +220,6 @@ export class OverviewPageComponent {
             ?.querySelectorAll<HTMLAnchorElement>('a[data-task-id]') ?? [],
         ).find((link) => link.dataset['taskId'] === origin.id);
         window.scrollTo(0, origin.top);
-        const panel = this.tasksScroll().nativeElement;
-        panel.scrollTop = origin.panelTop ?? 0;
         (row ?? heading).focus({ preventScroll: true });
       });
     });
@@ -256,7 +246,6 @@ export class OverviewPageComponent {
         overviewTaskOrigin: {
           id,
           top: window.scrollY,
-          panelTop: this.tasksScroll().nativeElement.scrollTop,
         },
       },
       '',

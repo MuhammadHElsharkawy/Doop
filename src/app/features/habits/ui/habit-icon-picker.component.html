@@ -1,8 +1,8 @@
 <dialog
-  #picker
+  [appDialogMotion]="false"
+  #picker="dialogMotion"
   class="icon-picker"
   aria-labelledby="icon-picker-heading"
-  (pointerup)="$event.target === picker && picker.close()"
 >
   <div class="icon-content">
     <div class="picker-header">

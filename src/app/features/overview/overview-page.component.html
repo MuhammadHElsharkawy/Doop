@@ -15,7 +15,6 @@
   >
     <app-icon class="create-plus desktop-plus" name="desktop-create-plus" />
     <app-icon class="create-plus mobile-plus" name="plus" />
-    <app-icon class="create-close" name="create-close" />
   </button>
   <div
     #createPanel
@@ -28,18 +27,18 @@
       type="button"
       [disabled]="tasks.busy() || tasks.status() !== 'ready'"
       [attr.aria-label]="copy().newTask"
-      (click)="createPanel.hidePopover(); editor.open(createButton)"
+      (click)="editor.open(createButton)"
     >
-      <app-icon name="create-task" />{{ copy().task }}
+      <app-icon name="tasks" />{{ copy().task }}
     </button>
     <button
       class="shell-popover-action"
       type="button"
       [disabled]="habits.busy() || habits.status() !== 'ready'"
       [attr.aria-label]="copy().newHabit"
-      (click)="createPanel.hidePopover(); habitEditor.open(createButton)"
+      (click)="habitEditor.open(createButton)"
     >
-      <app-icon name="create-habit" />{{ copy().habit }}
+      <app-icon name="habits" />{{ copy().habit }}
     </button>
     <a
       class="shell-popover-action start-focus"
@@ -47,8 +46,7 @@
       routerLink="/focus"
       (click)="createPanel.hidePopover()"
     >
-      <span class="start-focus-icon" aria-hidden="true">▷</span
-      >{{ copy().focus }}
+      <app-icon name="focus" />{{ copy().focus }}
     </a>
   </div>
 </header>
@@ -100,16 +98,11 @@
         @if (focusMetric(); as metric) {
           <span
             class="focus-value"
-            [class.focus-value-with-goal]="metric.target"
             aria-hidden="true"
             [title]="metric.description"
             >{{ metric.duration }}
             @if (metric.target; as target) {
-              <span
-                class="focus-target"
-                [class.focus-target-separate]="target.separate"
-                >{{ ' ' + target.text }}</span
-              >
+              <span class="focus-target">{{ ' ' + target }}</span>
             }
           </span>
           <span class="sr-only">{{ metric.description }}</span>
@@ -144,7 +137,6 @@
       </h2>
     </div>
     <div
-      #tasksScroll
       class="overview-scroll"
       role="group"
       [attr.aria-label]="copy().todayTasks"

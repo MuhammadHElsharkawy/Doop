@@ -18,6 +18,7 @@ import {
 } from '../../../core/domain/habit-icons';
 import { LocalizationService } from '../../../core/localization/localization.service';
 import { habitMessages } from '../../../core/localization/habit-messages';
+import { DialogMotionDirective } from '../../../shared/ui/overlay-motion.directive';
 import { IconComponent } from '../../../shared/ui/icon.component';
 
 type PickerIcon = Exclude<HabitIcon, 'circle'>;
@@ -110,7 +111,7 @@ function normalize(value: string) {
 
 @Component({
   selector: 'app-habit-icon-picker',
-  imports: [IconComponent],
+  imports: [DialogMotionDirective, IconComponent],
   templateUrl: './habit-icon-picker.component.html',
   styleUrl: './habit-icon-picker.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -142,8 +143,7 @@ export class HabitIconPickerComponent {
     });
   });
   private readonly injector = inject(Injector);
-  private readonly picker =
-    viewChild.required<ElementRef<HTMLDialogElement>>('picker');
+  private readonly motion = viewChild.required(DialogMotionDirective);
   private readonly grid = viewChild.required<ElementRef<HTMLElement>>('grid');
   private readonly search =
     viewChild.required<ElementRef<HTMLInputElement>>('search');
@@ -151,7 +151,7 @@ export class HabitIconPickerComponent {
   open(trigger: HTMLButtonElement): void {
     trigger.focus({ preventScroll: true });
     this.reset();
-    this.picker().nativeElement.showModal();
+    this.motion().open();
     this.revealSelection();
   }
 

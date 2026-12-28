@@ -1,0 +1,100 @@
+/* Shared top-layer motion. Native dialogs retain their layout and modal semantics. */
+:root {
+  --motion-enter: 240ms;
+  --motion-exit: 180ms;
+  --motion-sheet-enter: 300ms;
+  --motion-sheet-exit: 220ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-out: cubic-bezier(0.4, 0, 0.8, 1);
+}
+
+dialog.motion-dialog[data-closing],
+[popover]:not(:popover-open) {
+  pointer-events: none;
+  interactivity: inert;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.motion-dialog {
+    --panel-in: var(--motion-enter);
+    --panel-out: var(--motion-exit);
+    --panel-rest: scale(0.96);
+    transform-origin: center;
+  }
+
+  @media (max-width: 47.999rem) {
+    dialog.motion-dialog.motion-sheet {
+      --panel-in: var(--motion-sheet-enter);
+      --panel-out: var(--motion-sheet-exit);
+      --panel-rest: translateY(100%);
+    }
+  }
+
+  dialog.motion-dialog[open] {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity var(--panel-in) ease,
+      transform var(--panel-in) var(--motion-ease);
+  }
+
+  dialog.motion-dialog[open]::backdrop {
+    opacity: 1;
+    transition: opacity var(--motion-enter) ease;
+  }
+
+  dialog.motion-dialog[open][data-closing] {
+    opacity: 0;
+    transform: var(--panel-rest);
+    transition-duration: var(--panel-out);
+    transition-timing-function: ease, var(--motion-ease-out);
+  }
+
+  dialog.motion-dialog[open][data-closing]::backdrop {
+    opacity: 0;
+    transition-duration: var(--motion-exit);
+  }
+
+  @starting-style {
+    dialog.motion-dialog[open] {
+      opacity: 0;
+      transform: var(--panel-rest);
+    }
+
+    dialog.motion-dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  /* The scrim can enter while the previous menu exits. */
+  dialog.motion-dialog[open][data-waiting] {
+    opacity: 0;
+    transform: var(--panel-rest);
+    transition: none;
+  }
+
+  [popover] {
+    --popover-rest: translateY(var(--menu-shift, -0.25rem)) scale(0.96);
+    transition:
+      opacity var(--motion-exit) ease,
+      transform var(--motion-exit) var(--motion-ease),
+      display var(--motion-exit) allow-discrete,
+      overlay var(--motion-exit) allow-discrete;
+  }
+
+  [popover]:popover-open {
+    transition-duration: var(--motion-enter);
+  }
+
+  [popover]:not(:popover-open) {
+    opacity: 0;
+    transform: var(--popover-rest);
+  }
+
+  @starting-style {
+    [popover]:popover-open {
+      opacity: 0;
+      transform: var(--popover-rest);
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # D6 Overview development checkpoint
 
-**Review status.** The product owner approved the [Overview feedback and motion refinements](#overview-feedback-and-motion). D6 as a whole awaits acceptance. D7 is on hold. The integrated development branch is `dev/d6-checkpoint`. Every migration, destructive operation, Merge, deployment and device-qualification gate retains its own approval requirements.
+**Review status.** The product owner approved the Overview layout, Quick Actions, shared overlay and dynamic form motion refinements alongside the [Overview feedback and motion refinements](#overview-feedback-and-motion). D6 as a whole awaits acceptance. D7 is on hold. The integrated development branch is `dev/d6-checkpoint`. Every migration, destructive operation, Merge, deployment and device-qualification gate retains its own approval requirements.
 
 ## Owner directions for Overview
 
@@ -9,11 +9,42 @@ These decisions supersede earlier layout examples for Overview. The owner author
 - Use Emerald throughout the shared identity, with Light, Dark and System appearance. Respect legacy preference data, deliberately assigned habit colors, priority colors, overdue dates and status semantics. Preserve the greeting, local date, direct mobile Settings access and desktop Quick Actions. The serif greeting targets 72, 60, 48 and 38 CSS pixels across descending viewport widths. Let long names and Arabic text reflow.
 - Keep three Daily Summary columns. Show **Tasks**, **Habits** and **Focus**, with descriptive accessible labels, aligned values, and 16px desktop or 14px mobile icons. Show the actual duration and enabled goal together, for example **1h 25m of 2h**. Hide the goal when disabled. Preserve meaningful recorded durations.
 - Daily Summary uses the [approved Overview task workload](#daily-summary-task-workload). Habits use actual date completions and eligible habits. Focus uses verified time for the day.
-- Top-align the independently sized task and habit panels. Let short lists determine height. Keep access to all rows with long-list scrolling under persistent headings on desktop and continuous page scrolling on mobile. Preserve 84px clearance after the last mobile habit row. The previous equal-height panel treatment is superseded.
+- Top-align the independently sized task and habit panels. Let short lists determine height. Use continuous page scrolling for both panels on desktop and mobile. Preserve 84px clearance after the last mobile habit row. The previous equal-height panel treatment is superseded.
 - Separate task completion from Details. Use a 4–6px title-to-metadata gap, independent High, Medium and Low treatment, and overdue styling on the date only. Keep hover, visible focus, touch, reduced motion and Undo behavior. Preserve the panel heading and divider when empty. Desktop uses the centered tinted icon treatment. Mobile uses a compact horizontal icon and message.
 - Preserve habit eligibility, actual weekly counts above target, progress rings and Undo. Open measurable logging directly in a dialog or mobile sheet. Quick additions and a custom amount increment the total. Edit Total replaces it for the selected date. Keep the draft on failed writes.
 - Quick Actions show **Task**, **Habit**, **Focus** or **مهمة**, **عادة**, **التركيز** with descriptive accessible names. Focus opens the destination without starting or interrupting a session.
 - Share the creation forms across entry points. Task creation pairs title and Add, defaults to Medium, places expected sessions beside due date and collapses Tags and Description. Habit creation pairs icon and name, offers Yes/No and Measurable, puts Target beside Unit, and exposes selected weekdays or flexible days per week under Custom. Localize the live goal summary. Collapse Description and Start date, default to local today and reveal invalid fields. Preserve the edit workflows.
+
+## Daily Summary, page scrolling and Quick Actions
+
+**Product-owner-approved Penpot deviations for D6.** Use three equal desktop metric columns, matching type within each locale, and compact visual durations such as **0m of 2h**, **25m of 2h** and **1h 25m of 2h**. Use localized Arabic units and retain the expanded accessible description. Allow long values to wrap. Keep the existing duration and goal calculations.
+
+Both panels follow page scrolling at every width. Top-align them and let each grow to its own content height. Preserve empty states, page scroll restoration and space for fixed navigation and the mobile Quick Actions control.
+
+Use the approved Tasks checkbox, Habits sprout and Focus target from navigation. Focus opens its destination without starting a session. Anchor a subtle fade, scale and translation to the trigger, mirrored in RTL and opening upward on mobile. Rotate the plus 45 degrees. Use 240 ms for entry, 180 ms for exit and immediate state changes with reduced motion. Preserve native popover dismissal, keyboard access and focus return.
+
+### Verification notes
+
+- **Quick Actions after scrolling.** In a short desktop viewport during repeated Arabic habit entry, Chromium moved the page while the fixed, anchor-positioned popover was entering. The viewport moved before the panel caught up. The pointer hit a habit row underneath and native outside-click dismissal closed the menu. Use document positioning for the desktop popover so it follows its scrolling trigger. Keep the mobile popover fixed with the floating button. Retain native keyboard, Escape and outside-click behavior.
+- **Existing desktop navigation assertion.** On both the preceding Daily Summary candidate and the refinement build, the four desktop shared-shell cases in [foundation.spec.ts](../e2e/foundation.spec.ts) fail in English and Arabic, Light and Dark. The test checks the active link’s inline-start border for **2px**. The link has **0px**. The visible indicator is a **3px** inline-start border on its `::after` pseudo-element in [app.component.css](../src/app/app.component.css). The shell design and assertion remain as reviewed. Reconcile the old assertion separately.
+
+The product owner approved these refinements. D6 remains pending and D7 stays on hold.
+
+### Shared overlay motion
+
+Use the existing native modal and popover behavior. Centered dialogs, including the nested icon picker, fade and scale from 0.96 over 240 ms and reverse in 180 ms. Bottom sheets use 300 ms up and 220 ms down. Fade the backdrop separately. Keep the dialog modal during exit, block repeated actions and restore focus after dismissal. Hold the editor entrance while Quick Actions exits. Honor reduced motion immediately. The product owner reviews the integrated candidate before D6 acceptance.
+
+### Dynamic creation forms
+
+Use a shared 220 ms height transition and 180 ms fade for measurable targets, custom schedules, weekday and weekly count controls, and Additional details in both creation forms. Rotate the disclosure marker and fade updated goal text. Preserve drafts across switches. Exclude inactive controls from navigation, validation and submission. Reveal invalid fields immediately for focus. Respect reduced motion.
+
+### Verification and outstanding issues
+
+- Chromium covered 1440, 390 and 320 CSS pixels in English and Arabic, Light and Dark. All 12 combinations passed the form checks. The review included rapid reversals, reduced motion, keyboard access and draft retention. The mobile Task and Habit tests wait for sheet placement to settle before asserting its bottom edge.
+- The targeted Playwright run passed 28 of 32 cases. Both failures below reproduced on desktop and mobile against the preceding overlay build. They are separate from the four shared-shell assertions above.
+  - [Habit creation](../e2e/habits.spec.ts) expects Sunday to receive validation focus. The configured week starts on Saturday and the form focuses the first weekday. Verify the configured ordering when reconciling this assertion.
+  - [Unit conversion](../e2e/d6-habits.spec.ts) expects the exact Overview text **1.234 / 1 L**. The approved compact label reads **1.234/1 L today**. The assertion stops the test before the remaining conversion and recovery checks.
+- All 208 unit tests passed. Type checking, lint and production build passed. The initial bundle measured **425.48 kB**, **25.48 kB above the 400 kB warning budget**. The warning remains open.
 
 ## Daily Summary task workload
 

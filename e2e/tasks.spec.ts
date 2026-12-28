@@ -162,10 +162,12 @@ test('uses the Arabic RTL form and displays the same saved calendar day', async 
   const dialog = page.getByRole('dialog', { name: 'إضافة مهمة' });
   await expect(dialog.getByLabel('عنوان المهمة')).toBeFocused();
   if (isMobile) {
-    const box = await dialog.boundingBox();
-    expect(box && Math.round(box.y + box.height)).toBe(
-      page.viewportSize()?.height,
-    );
+    await expect
+      .poll(async () => {
+        const box = await dialog.boundingBox();
+        return box && Math.round(box.y + box.height);
+      })
+      .toBe(page.viewportSize()?.height);
   }
   await dialog.getByLabel('عنوان المهمة').fill('مراجعة الدرس');
   await dialog.getByLabel('تاريخ الاستحقاق').fill('2000-01-02');

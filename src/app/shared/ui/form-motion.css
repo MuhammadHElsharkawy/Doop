@@ -1,0 +1,110 @@
+:root {
+  --motion-section: 220ms;
+  --motion-detail: 180ms;
+}
+
+/* Grow the track to the live content height, including gaps and error text. */
+.form-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-inline-size: 0;
+}
+
+.form-reveal > div {
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.form-reveal[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.form-disclosure summary {
+  list-style: none;
+}
+
+.form-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+
+.form-disclosure summary::before {
+  content: '';
+  display: inline-block;
+  margin-inline-end: 0.45em;
+  border-block: 0.32em solid transparent;
+  border-inline-start: 0.55em solid currentColor;
+  vertical-align: 0.05em;
+}
+
+.form-disclosure[open] summary::before {
+  rotate: 90deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .form-reveal {
+    transition:
+      grid-template-rows var(--motion-section) var(--motion-ease),
+      opacity var(--motion-detail) ease;
+  }
+
+  /* Delay hiding only on exit. Keyboard and validation focus can enter immediately. */
+  .form-reveal[inert] {
+    transition:
+      grid-template-rows var(--motion-section) var(--motion-ease),
+      opacity var(--motion-detail) ease,
+      visibility var(--motion-section);
+  }
+
+  .form-reveal:focus-within {
+    transition: none;
+  }
+
+  .form-disclosure summary::before {
+    transition: rotate var(--motion-section) var(--motion-ease);
+  }
+
+  @supports (interpolate-size: allow-keywords) and
+    selector(details::details-content) {
+    .form-disclosure::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      overflow-clip-margin: 4px;
+      opacity: 0;
+      transition:
+        block-size var(--motion-section) var(--motion-ease),
+        opacity var(--motion-detail) ease,
+        content-visibility var(--motion-section) allow-discrete;
+    }
+
+    .form-disclosure[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+      /* Validation opens details and focuses the invalid input in the same turn. */
+      transition-duration: var(--motion-section), var(--motion-detail), 0s;
+    }
+
+    .form-disclosure[open]:has(> div:focus-within)::details-content {
+      transition: none;
+    }
+
+    .form-disclosure:not([open])::details-content {
+      interactivity: inert;
+      pointer-events: none;
+    }
+  }
+
+  .goal-value {
+    transition: opacity var(--motion-detail) var(--motion-ease);
+  }
+
+  @starting-style {
+    .goal-value {
+      opacity: 0.72;
+    }
+  }
+}

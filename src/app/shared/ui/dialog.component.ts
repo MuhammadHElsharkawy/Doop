@@ -9,21 +9,23 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { DialogMotionDirective } from './overlay-motion.directive';
 import { IconComponent } from './icon.component';
 
 @Component({
   selector: 'app-dialog',
-  imports: [IconComponent],
+  imports: [DialogMotionDirective, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <dialog
       #panel
+      class="motion-sheet"
+      [appDialogMotion]="busy()"
       [attr.aria-label]="heading()"
       [attr.aria-describedby]="descriptionId() || null"
       [class.full-height-sheet]="fullHeightSheet()"
       [class.sticky-header]="stickyHeader()"
       (close)="restoreFocus()"
-      (cancel)="onCancel($event)"
     >
       <div class="dialog-header">
         <h2>{{ heading() }}</h2>
@@ -53,22 +55,20 @@ export class DialogComponent {
   readonly closed = output<void>();
   private readonly panel =
     viewChild.required<ElementRef<HTMLDialogElement>>('panel');
+  private readonly motion = viewChild.required(DialogMotionDirective);
   private trigger?: HTMLElement;
   private fallback?: HTMLElement;
   private readonly injector = inject(Injector);
 
   open(trigger: HTMLElement, fallback?: HTMLElement): void {
+    if (this.panel().nativeElement.open) return;
     this.trigger = trigger;
     this.fallback = fallback;
-    this.panel().nativeElement.showModal();
+    this.motion().open();
   }
 
   close(): void {
-    this.panel().nativeElement.close();
-  }
-
-  protected onCancel(event: Event): void {
-    if (this.busy()) event.preventDefault();
+    this.motion().close();
   }
 
   protected restoreFocus(): void {

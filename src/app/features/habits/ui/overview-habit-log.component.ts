@@ -17,6 +17,7 @@ import { createRecordId } from '../../../core/domain/record-id';
 import { LocalizationService } from '../../../core/localization/localization.service';
 import { parseHabitQuantity } from '../../../core/workspace-v6/habit-activity';
 import { quantity } from '../../../core/workspace-v6/quantity';
+import { DialogMotionDirective } from '../../../shared/ui/overlay-motion.directive';
 import { IconComponent } from '../../../shared/ui/icon.component';
 import {
   HabitsService,
@@ -48,7 +49,7 @@ const messages = {
 
 @Component({
   selector: 'app-overview-habit-log',
-  imports: [IconComponent],
+  imports: [DialogMotionDirective, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './overview-habit-log.component.html',
   styleUrls: [
@@ -61,8 +62,7 @@ export class OverviewHabitLogComponent implements AfterViewInit {
   readonly date = input.required<LocalDate>();
   readonly currentDate = input.required<LocalDate>();
   readonly dismissed = output<boolean>();
-  private readonly dialog =
-    viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly motion = viewChild.required(DialogMotionDirective);
   private readonly field =
     viewChild.required<ElementRef<HTMLInputElement>>('field');
   private readonly editButton =
@@ -109,7 +109,7 @@ export class OverviewHabitLogComponent implements AfterViewInit {
   private attempt?: { amount: number; add: boolean; id: string };
 
   ngAfterViewInit(): void {
-    this.dialog().nativeElement.showModal();
+    this.motion().open();
   }
 
   protected number(value: number): string {
@@ -134,9 +134,8 @@ export class OverviewHabitLogComponent implements AfterViewInit {
     );
   }
 
-  protected close(event?: Event): void {
-    event?.preventDefault();
-    if (!this.saving()) this.dialog().nativeElement.close();
+  protected close(): void {
+    if (!this.saving()) this.motion().close();
   }
 
   protected async save(event: Event, raw: string): Promise<void> {
@@ -169,7 +168,7 @@ export class OverviewHabitLogComponent implements AfterViewInit {
         add,
         this.attempt.id,
       );
-      this.dialog().nativeElement.close('saved');
+      this.motion().close('saved');
     } catch {
       this.error.set(this.text().actionError);
       this.saving.set(false);

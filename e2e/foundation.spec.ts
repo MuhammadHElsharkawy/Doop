@@ -75,7 +75,7 @@ test('renders only Emerald for all saved palettes and writes week start without 
   page,
 }) => {
   await page.goto('/overview');
-  await expect(page.locator('.focus-value')).toHaveText('0 min of 2h');
+  await expect(page.locator('.focus-value')).toHaveText('0m of 2h');
   const preferences = {
     appearance: 'dark',
     language: 'en',

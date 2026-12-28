@@ -157,8 +157,8 @@
   font-weight: 600;
 }
 
-.task-create details[open] summary {
-  margin-block-end: 0.5rem;
+.task-create .form-disclosure > div {
+  padding-block-start: 0.5rem;
 }
 
 @media (max-width: 33.999rem) {

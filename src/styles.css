@@ -1,5 +1,7 @@
 @import 'tailwindcss' source('./');
 @import './fonts.css';
+@import './app/shared/ui/overlay-motion.css';
+@import './app/shared/ui/form-motion.css';
 
 @theme inline {
   --color-muted: var(--muted);

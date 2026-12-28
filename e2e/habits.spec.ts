@@ -287,10 +287,12 @@ test('uses the Arabic RTL weekday controls and keeps every scheduled habit reach
     if (index === 1) {
       await expect(form.getByLabel('اسم العادة')).toBeFocused();
       if (isMobile) {
-        const box = await form.boundingBox();
-        expect(box && Math.round(box.y + box.height)).toBe(
-          page.viewportSize()?.height,
-        );
+        await expect
+          .poll(async () => {
+            const box = await form.boundingBox();
+            return box && Math.round(box.y + box.height);
+          })
+          .toBe(page.viewportSize()?.height);
       }
       await form.getByRole('radio', { name: 'مخصص' }).check();
       await form.getByRole('radio', { name: 'أيام محددة' }).check();
@@ -313,7 +315,7 @@ test('uses the Arabic RTL weekday controls and keeps every scheduled habit reach
       panel.scrollHeight > panel.clientHeight
     );
   });
-  expect(scrollsInsidePanel).toBe(!isMobile);
+  expect(scrollsInsidePanel).toBe(false);
   await list.getByRole('button', { name: 'إكمال · عادة 7' }).click();
   await expect(
     list.getByRole('button', { name: 'التراجع عن الإكمال · عادة 7' }),

@@ -144,7 +144,7 @@ test('counts eligible focus records by their stored day and updates after peer e
   await page.goto('/overview');
   await expect(page.getByText('Good afternoon')).toBeVisible();
   await expect(summary(page)).toContainText('2 hr daily goal');
-  await expect(summary(page).locator('.focus-value')).toHaveText('0 min of 2h');
+  await expect(summary(page).locator('.focus-value')).toHaveText('0m of 2h');
   const timer = session(
     'timer',
     '2026-03-07T22:05:00.000Z',
@@ -394,6 +394,14 @@ test('renders all eligible rows across the Overview reflow and appearance matrix
         await expect(metrics.locator('dd').first()).toHaveText(
           language === 'en' ? '0 of 7' : '0 من 7',
         );
+        if (width >= 768) {
+          const widths = await metrics
+            .locator('dd')
+            .evaluateAll((items) => items.map((item) => item.clientWidth));
+          expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(
+            1,
+          );
+        }
         await expect(metrics.locator('.focus-value')).toHaveText(
           language === 'en' ? '1h 25m of 2h' : '1 س 25 د من 2 س',
         );
@@ -451,7 +459,7 @@ test('renders all eligible rows across the Overview reflow and appearance matrix
         expect(layout.noOverflow).toBe(true);
         expect(new Set(layout.valuePositions).size).toBe(1);
         expect(Math.max(...layout.labelHeights)).toBeLessThanOrEqual(36);
-        expect(layout.focusTopSpread).toBeLessThan(12);
+        if (width >= 768) expect(layout.focusTopSpread).toBeLessThan(12);
         expect(layout.tasksShowAll).toBe(true);
         if (width >= 1024) expect(layout.panelsAligned).toBe(true);
         await page.screenshot({
@@ -461,20 +469,15 @@ test('renders all eligible rows across the Overview reflow and appearance matrix
         });
 
         const finalHabit = page.locator('.overview-habit button').last();
-        if (width !== 1440)
-          await page.evaluate(() =>
-            window.scrollTo(0, document.body.scrollHeight),
-          );
         await finalHabit.click({ trial: true });
-        if (width === 1440) {
-          await expect(
-            page.locator('.overview-habits-scroll'),
-          ).not.toHaveJSProperty('scrollTop', 0);
-          await expect(page.locator('.overview-scroll')).toHaveJSProperty(
-            'scrollTop',
-            0,
-          );
-        }
+        await expect(page.locator('.overview-habits-scroll')).toHaveJSProperty(
+          'scrollTop',
+          0,
+        );
+        await expect(page.locator('.overview-scroll')).toHaveJSProperty(
+          'scrollTop',
+          0,
+        );
       }
     }
   }
@@ -603,7 +606,7 @@ test('includes overdue work in the task ratio and wraps large summary values', a
   };
   await page.clock.setFixedTime(new Date(date + 'T17:00:00Z'));
   await page.goto('/overview');
-  await expect(summary(page).locator('.focus-value')).toHaveText('0 min of 2h');
+  await expect(summary(page).locator('.focus-value')).toHaveText('0m of 2h');
   await write(page, {
     tasks: [
       { ...task, id: 'today', title: 'Due today', dueDate: date },
@@ -622,9 +625,7 @@ test('includes overdue work in the task ratio and wraps large summary values', a
     'Due today',
   ]);
   await expect(metric(page, 'Tasks Completed')).toHaveText('0 of 2');
-  await expect(summary(page).locator('.focus-value')).toHaveText(
-    '25 min goal 2h',
-  );
+  await expect(summary(page).locator('.focus-value')).toHaveText('25m goal 2h');
 
   await page.getByRole('button', { name: /Mark complete.*Due today/ }).click();
   await expect(metric(page, 'Tasks Completed')).toHaveText('1 of 2');
@@ -912,6 +913,55 @@ test('keeps the Overview draft on failure and logs each quick add once', async (
   await expect(trigger).toBeFocused();
 });
 
+test('keeps creation modal through dismissal and restores Quick Actions focus', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/overview');
+  const trigger = overviewActions(page);
+  const menu = page.locator('#overview-create');
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  const open = async () => {
+    await trigger.press('Enter');
+    await menu.getByRole('button', { name: 'New Task' }).press('Enter');
+    await expect(dialog).toHaveCSS('transform', 'none');
+    await expect(menu).toBeHidden();
+  };
+  await open();
+  await expect(dialog.locator('#task-title')).toBeFocused();
+  await page.mouse.click(4, 4);
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open();
+  await expect(dialog).toHaveCSS('transition-duration', '0s');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test('keeps Quick Actions keyboard accessible with reduced motion', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/overview');
+  const trigger = overviewActions(page);
+  const panel = page.locator('#overview-create');
+  await trigger.press('Enter');
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveCSS('transition-duration', '0s');
+  await expect(trigger.locator('.create-plus:visible')).toHaveCSS(
+    'transition-duration',
+    '0s',
+  );
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('button', { name: 'New Task' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(panel).toBeHidden();
+});
+
 test('opens mobile Settings directly and restores focus after Quick Actions', async ({
   page,
 }) => {
@@ -928,9 +978,15 @@ test('opens mobile Settings directly and restores focus after Quick Actions', as
   await expect(createPanel.locator('.shell-popover-action')).toHaveText([
     'Task',
     'Habit',
-    '▷Focus',
+    'Focus',
   ]);
-  await expect(create.locator('.create-close')).toBeVisible();
+  await expect(createPanel.locator('app-icon svg use')).toHaveCount(3);
+  for (const [index, name] of ['tasks', 'habits', 'focus'].entries()) {
+    await expect(createPanel.locator('use').nth(index)).toHaveAttribute(
+      'href',
+      'assets/doop-icons.svg#' + name,
+    );
+  }
   await page.keyboard.press('Tab');
   await expect(
     createPanel.getByRole('button', { name: 'New Task' }),

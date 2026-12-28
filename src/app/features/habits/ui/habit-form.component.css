@@ -20,10 +20,16 @@
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
-  gap: 1.25rem;
+  --section-gap: 1.25rem;
   min-inline-size: 0;
   padding: 1.25rem 1.875rem;
   overflow-wrap: anywhere;
+}
+
+/* Keep the row spacing inside the animated track. */
+.habit-body > :not(:first-child, .form-reveal),
+.form-reveal > div > :first-child {
+  margin-block-start: var(--section-gap);
 }
 
 .habit-body fieldset {
@@ -126,8 +132,8 @@
   align-self: end;
 }
 
-.custom-options {
-  margin-block-start: -0.625rem;
+.form-reveal > div > .custom-options {
+  margin-block-start: calc(var(--section-gap) - 0.625rem);
 }
 
 .custom-options span {
@@ -193,7 +199,7 @@
   color: var(--accent);
 }
 
-.more[open] .task-field {
+.more .task-field {
   margin-block-start: 0.625rem;
 }
 
@@ -256,7 +262,7 @@
 @media (max-width: 47.999rem) {
   .habit-body {
     padding: 1rem 1.25rem;
-    gap: 1rem;
+    --section-gap: 1rem;
   }
   .habit-body :is(label, legend, summary) {
     font-size: 0.8125rem;

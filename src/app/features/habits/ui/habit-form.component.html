@@ -75,41 +75,51 @@
           >
         </div>
       </fieldset>
-      @if (kind() === 'measurable') {
-        <div [class]="creating ? 'measurement' : 'grid gap-4'">
-          <div class="task-field">
-            <label for="habit-target">{{
-              creating ? text().targetLabel : text().target
-            }}</label>
-            <input
-              id="habit-target"
-              name="target"
-              #target
-              (input)="targetInput.set(target.value)"
-              inputmode="decimal"
-              [value]="
-                creating
-                  ? targetInput()
-                  : rule()?.target
-                    ? rule()!.target!.value / 1000
-                    : ''
-              "
-              [attr.aria-invalid]="invalid() === 'target'"
-            />
-          </div>
-          <div class="task-field">
-            <label for="habit-unit">{{ text().unit }}</label>
-            <input
-              id="habit-unit"
-              name="unit"
-              #unit
-              (input)="unitInput.set(unit.value)"
-              dir="auto"
-              [value]="
-                creating ? unitInput() : (rule()?.target?.unit?.label ?? '')
-              "
-              [attr.aria-invalid]="invalid() === 'unit'"
-            />
+      @let measured = kind() === 'measurable';
+      @if (creating || measured) {
+        <div
+          [class]="creating ? 'form-reveal' : 'contents'"
+          [inert]="!measured"
+        >
+          <div>
+            <div [class]="creating ? 'measurement' : 'grid gap-4'">
+              <div class="task-field">
+                <label for="habit-target">{{
+                  creating ? text().targetLabel : text().target
+                }}</label>
+                <input
+                  [disabled]="!measured"
+                  id="habit-target"
+                  name="target"
+                  #target
+                  (input)="targetInput.set(target.value)"
+                  inputmode="decimal"
+                  [value]="
+                    creating
+                      ? targetInput()
+                      : rule()?.target
+                        ? rule()!.target!.value / 1000
+                        : ''
+                  "
+                  [attr.aria-invalid]="invalid() === 'target'"
+                />
+              </div>
+              <div class="task-field">
+                <label for="habit-unit">{{ text().unit }}</label>
+                <input
+                  [disabled]="!measured"
+                  id="habit-unit"
+                  name="unit"
+                  #unit
+                  (input)="unitInput.set(unit.value)"
+                  dir="auto"
+                  [value]="
+                    creating ? unitInput() : (rule()?.target?.unit?.label ?? '')
+                  "
+                  [attr.aria-invalid]="invalid() === 'unit'"
+                />
+              </div>
+            </div>
           </div>
         </div>
       }
@@ -135,29 +145,32 @@
             >
           </div>
         </fieldset>
-        @if (mode() !== 'daily') {
-          <fieldset class="custom-options">
-            <legend class="sr-only">{{ text().repeat }}</legend>
-            <div class="options">
-              <label class="habit-choice"
-                ><input
-                  type="radio"
-                  name="custom"
-                  [checked]="mode() === 'weekdays'"
-                  (change)="setCustom('weekdays')"
-                /><span>{{ text().selected }}</span></label
-              >
-              <label class="habit-choice"
-                ><input
-                  type="radio"
-                  name="custom"
-                  [checked]="mode() === 'flexible-weekly'"
-                  (change)="setCustom('flexible-weekly')"
-                /><span>{{ text().flexibleDays }}</span></label
-              >
-            </div>
-          </fieldset>
-        }
+        @let daily = mode() === 'daily';
+        <div class="form-reveal" [inert]="daily">
+          <div>
+            <fieldset class="custom-options" [disabled]="daily">
+              <legend class="sr-only">{{ text().repeat }}</legend>
+              <div class="options">
+                <label class="habit-choice"
+                  ><input
+                    type="radio"
+                    name="custom"
+                    [checked]="mode() === 'weekdays'"
+                    (change)="setCustom('weekdays')"
+                  /><span>{{ text().selected }}</span></label
+                >
+                <label class="habit-choice"
+                  ><input
+                    type="radio"
+                    name="custom"
+                    [checked]="mode() === 'flexible-weekly'"
+                    (change)="setCustom('flexible-weekly')"
+                  /><span>{{ text().flexibleDays }}</span></label
+                >
+              </div>
+            </fieldset>
+          </div>
+        </div>
       } @else {
         <fieldset>
           <legend class="habit-legend">{{ text().icon }}</legend>
@@ -209,27 +222,36 @@
           >
         </fieldset>
       }
-      @if (mode() === 'flexible-weekly') {
-        @let schedule = rule()?.schedule;
-        <div class="task-field">
-          <label for="habit-weekly">{{
-            creating ? text().daysPerWeek : text().weeklyDays
-          }}</label>
-          <input
-            id="habit-weekly"
-            name="weeklyDays"
-            #weekly
-            (input)="weeklyInput.set(weekly.value)"
-            inputmode="numeric"
-            [value]="
-              creating
-                ? weeklyInput()
-                : schedule?.kind === 'flexible-weekly'
-                  ? schedule.days
-                  : 3
-            "
-            [attr.aria-invalid]="invalid() === 'weeklyDays'"
-          />
+      @let flexible = mode() === 'flexible-weekly';
+      @if (creating || flexible) {
+        <div
+          [class]="creating ? 'form-reveal' : 'contents'"
+          [inert]="!flexible"
+        >
+          <div>
+            @let schedule = rule()?.schedule;
+            <div class="task-field">
+              <label for="habit-weekly">{{
+                creating ? text().daysPerWeek : text().weeklyDays
+              }}</label>
+              <input
+                [disabled]="!flexible"
+                id="habit-weekly"
+                name="weeklyDays"
+                #weekly
+                (input)="weeklyInput.set(weekly.value)"
+                inputmode="numeric"
+                [value]="
+                  creating
+                    ? weeklyInput()
+                    : schedule?.kind === 'flexible-weekly'
+                      ? schedule.days
+                      : 3
+                "
+                [attr.aria-invalid]="invalid() === 'weeklyDays'"
+              />
+            </div>
+          </div>
         </div>
       }
       @if (
@@ -241,44 +263,57 @@
           {{ text().invalidTracking }}
         </p>
       }
-      @if (mode() === 'weekdays') {
-        <fieldset
-          [attr.aria-describedby]="
-            invalid() === 'weekdays' ? 'habit-days-error' : null
-          "
+      @let specificDays = mode() === 'weekdays';
+      @if (creating || specificDays) {
+        <div
+          [class]="creating ? 'form-reveal' : 'contents'"
+          [inert]="!specificDays"
         >
-          <legend class="habit-legend">{{ text().days }}</legend>
-          <div [class]="creating ? 'options weekdays' : 'flex flex-wrap gap-2'">
-            @for (day of ordered(); track day) {
-              <label class="habit-choice">
-                <input
-                  #checkbox
-                  type="checkbox"
-                  name="weekdays"
-                  [attr.aria-label]="dayNames()[day]"
-                  [attr.aria-invalid]="invalid() === 'weekdays'"
-                  [checked]="selectedDays().includes(day)"
-                  (change)="toggleDay(day, checkbox.checked)"
-                />
-                <span aria-hidden="true">{{ dayLabels()[day] }}</span>
-              </label>
-            }
+          <div>
+            <fieldset
+              [disabled]="!specificDays"
+              [attr.aria-describedby]="
+                invalid() === 'weekdays' ? 'habit-days-error' : null
+              "
+            >
+              <legend class="habit-legend">{{ text().days }}</legend>
+              <div
+                [class]="creating ? 'options weekdays' : 'flex flex-wrap gap-2'"
+              >
+                @for (day of ordered(); track day) {
+                  <label class="habit-choice">
+                    <input
+                      #checkbox
+                      type="checkbox"
+                      name="weekdays"
+                      [attr.aria-label]="dayNames()[day]"
+                      [attr.aria-invalid]="invalid() === 'weekdays'"
+                      [checked]="selectedDays().includes(day)"
+                      (change)="toggleDay(day, checkbox.checked)"
+                    />
+                    <span aria-hidden="true">{{ dayLabels()[day] }}</span>
+                  </label>
+                }
+              </div>
+              @if (invalid() === 'weekdays') {
+                <p id="habit-days-error" class="task-error">
+                  {{ text().daysError }}
+                </p>
+              }
+            </fieldset>
           </div>
-          @if (invalid() === 'weekdays') {
-            <p id="habit-days-error" class="task-error">
-              {{ text().daysError }}
-            </p>
-          }
-        </fieldset>
+        </div>
       }
       @if (creating) {
         <div class="goal" role="status" aria-atomic="true">
           <p>{{ text().goalSummary }}</p>
-          <p>{{ goal() }}</p>
+          @for (summary of [goal()]; track summary) {
+            <p class="goal-value">{{ summary }}</p>
+          }
         </div>
-        <details class="more">
+        <details class="more form-disclosure">
           <summary>{{ text().extraDetails }}</summary>
-          <ng-container *ngTemplateOutlet="detailsFields" />
+          <div><ng-container *ngTemplateOutlet="detailsFields" /></div>
         </details>
       }
       @if (locked()) {

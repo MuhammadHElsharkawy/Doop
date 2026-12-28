@@ -1,10 +1,11 @@
 <dialog
   #dialog
+  class="motion-sheet"
+  [appDialogMotion]="saving()"
   autofocus
   aria-labelledby="habit-log-heading"
   aria-describedby="habit-log-date"
   [class.editing]="editing()"
-  (cancel)="close($event)"
   (close)="dismissed.emit(dialog.returnValue === 'saved')"
 >
   @if (target(); as goal) {

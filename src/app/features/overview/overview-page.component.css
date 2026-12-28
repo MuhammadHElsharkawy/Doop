@@ -73,12 +73,22 @@
   block-size: 1rem;
 }
 
-.create-trigger .create-close,
 .create-trigger .mobile-plus {
   display: none;
 }
 
+.overview-header:has(.create-panel:popover-open) .create-plus {
+  transform: rotate(45deg);
+}
+
 .create-panel {
+  --trigger-radius: 1.375rem;
+  --menu-origin: calc(100% - var(--trigger-radius));
+  --menu-offset: -2.1875rem;
+  --menu-shift: -0.375rem;
+  transform-origin: var(--menu-origin) var(--menu-offset);
+  /* Desktop follows the document anchor through scroll restoration. */
+  position: absolute;
   position-anchor: --overview-create;
   inset: auto;
   inset-block-start: 9.6875rem;
@@ -91,6 +101,32 @@
   border: 1px solid var(--control-border);
   border-radius: 0.625rem;
   padding: 0.375rem 0.3125rem 0.25rem;
+}
+
+.create-panel:dir(rtl) {
+  --menu-origin: var(--trigger-radius);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .create-plus {
+    transition: transform var(--motion-exit) var(--motion-ease);
+  }
+
+  .overview-header:has(.create-panel:popover-open) .create-plus {
+    transition-duration: var(--motion-enter);
+  }
+
+  .create-trigger,
+  .create-panel .shell-popover-action {
+    transition:
+      background-color 150ms ease,
+      scale 150ms var(--motion-ease);
+  }
+
+  .create-trigger:active,
+  .create-panel .shell-popover-action:active:not(:disabled) {
+    scale: 0.97;
+  }
 }
 
 .create-panel .shell-popover-action {
@@ -117,22 +153,11 @@
   border-block-start: 1px solid var(--border);
 }
 
-.create-panel app-icon,
-.start-focus-icon {
+.create-panel app-icon {
   inline-size: 1.5rem;
   block-size: 1.5rem;
   flex: none;
   color: var(--accent);
-}
-
-.start-focus-icon {
-  display: grid;
-  place-items: center;
-  font: 700 1rem / 1.45 var(--font-body);
-}
-
-.start-focus-icon:dir(rtl) {
-  transform: scaleX(-1);
 }
 
 .overview-summary,
@@ -157,7 +182,7 @@
 
 .overview-metrics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.45fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: auto auto;
   gap: 0.1875rem var(--metric-gap);
   margin-block-start: 0.5rem;
@@ -207,20 +232,14 @@
   font: 600 1.875rem / 1.3 var(--font-body);
 }
 
-@media (max-width: 64rem) {
-  .focus-target:lang(ar) {
-    font-size: 0.75em;
-  }
-
-  .focus-target-separate:lang(ar) {
-    font-size: 0.625em;
+@media (min-width: 48rem) {
+  .overview-metrics:lang(ar) dd {
+    font-size: clamp(1.375rem, 2.5vw, 1.875rem);
   }
 }
 
-@media (48rem <= width <= 55rem) {
-  .overview-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2.5fr);
-  }
+.focus-target {
+  display: inline-block;
 }
 
 .overview-columns {
@@ -515,8 +534,7 @@
     background: var(--primary-pressed);
   }
 
-  .create-trigger .mobile-plus,
-  .create-trigger .create-close {
+  .create-trigger .mobile-plus {
     inline-size: 1.5rem;
     block-size: 1.5rem;
   }
@@ -525,18 +543,15 @@
     display: none;
   }
 
-  .create-trigger .mobile-plus,
-  .overview-header:has(.create-panel:popover-open) .create-close {
+  .create-trigger .mobile-plus {
     display: inline-flex;
   }
 
-  .overview-header:has(.create-panel:popover-open)
-    .create-trigger
-    .mobile-plus {
-    display: none;
-  }
-
   .create-panel {
+    position: fixed;
+    --trigger-radius: 1.6875rem;
+    --menu-offset: calc(100% + 2.5625rem);
+    --menu-shift: 0.375rem;
     inset-block: auto calc(var(--dock-height) + 5rem);
     inset-block-end: calc(anchor(top) + 0.875rem);
     inline-size: 12.75rem;
@@ -591,18 +606,6 @@
 
   .overview-metrics:lang(ar) dd {
     font-size: 1.4375rem;
-  }
-
-  .focus-value-with-goal {
-    font-size: clamp(1.5rem, 7.5vw, 1.875rem);
-  }
-
-  .focus-value-with-goal:lang(ar) {
-    font-size: clamp(1.1875rem, 5.9vw, 1.4375rem);
-  }
-
-  .overview-summary:has(.focus-value-with-goal) + .overview-columns {
-    margin-block-start: 0;
   }
 
   .overview-columns {
