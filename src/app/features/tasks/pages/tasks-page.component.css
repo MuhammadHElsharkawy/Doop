@@ -1,0 +1,319 @@
+.task-heading {
+  min-block-size: 4rem;
+}
+
+.page-title {
+  font-size: clamp(3.4375rem, 5.07vw, 4.5625rem);
+  line-height: 1.08;
+}
+
+.page-title:lang(ar) {
+  font-size: clamp(2.4375rem, 3.62vw, 3.25rem);
+  line-height: 1.28;
+}
+
+.task-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 0.75rem;
+  margin-block-end: 0.625rem;
+}
+
+.task-workspace {
+  margin-block-start: 1.125rem;
+}
+
+.primary-tools {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.tool-trigger {
+  position: relative;
+  gap: 0.4375rem;
+  white-space: nowrap;
+  max-inline-size: 18rem;
+  padding-inline: 0.75rem 0.4375rem;
+  min-inline-size: 8.125rem;
+  min-block-size: 2.75rem;
+  font-weight: 700;
+  color: var(--accent);
+  border-radius: 0.4375rem;
+  border-color: light-dark(#748c7c, var(--control-border));
+}
+
+.tool-copy {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-trigger.selected,
+.tool-trigger:has(+ :popover-open) {
+  color: var(--accent-strong);
+  background: var(--accent-wash);
+  border-color: var(--accent);
+}
+
+.tool-arrow,
+.desktop-art {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  flex: none;
+}
+.mobile-art {
+  display: none;
+}
+
+.toolbar-icon {
+  display: inline-flex;
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--accent);
+  pointer-events: none;
+}
+.search-icon,
+.tool-arrow {
+  color: var(--muted);
+}
+
+.search-icon {
+  color: var(--muted);
+  position: absolute;
+  inset-inline-start: 0.9375rem;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+}
+
+.task-options {
+  position: fixed;
+  inset: auto;
+  inset-inline-end: min(
+    var(--tool-end),
+    calc(100% - var(--panel-width) - 0.75rem)
+  );
+  inset-block-start: var(--tool-anchor);
+  --panel-width: min(12.75rem, 100vw - 1.5rem);
+  inline-size: var(--panel-width);
+  max-block-size: var(--tool-space);
+  margin: 0;
+  padding: 0.5rem;
+  --panel-line: light-dark(#d4dfd4, var(--border));
+  --panel-accent: light-dark(#286957, var(--accent));
+  --panel-selected: light-dark(#eef4ed, var(--accent-wash));
+  background: light-dark(#fcfdfb, var(--raised));
+  border: 0;
+
+  border-radius: 0.625rem;
+  box-shadow:
+    inset 0 0 0 1px var(--panel-line),
+    0 6px 16px rgb(29 53 47 / 13%);
+  color: var(--text);
+  overflow: auto;
+  overscroll-behavior: contain;
+  transform-origin: top right;
+  font-size: 0.875rem;
+}
+
+.task-options:dir(rtl) {
+  transform-origin: top left;
+}
+.task-options.above {
+  inset-block-start: auto;
+  inset-block-end: var(--tool-anchor);
+  transform-origin: bottom right;
+  --menu-shift: 0.25rem;
+}
+.task-options.above:dir(rtl) {
+  transform-origin: bottom left;
+}
+
+.task-options [role='menu'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tool-option {
+  position: relative;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: 3rem;
+  inline-size: 100%;
+  text-align: start;
+  padding: 0.5rem 0.75rem;
+  padding-inline-end: 2.3125rem;
+  font-weight: 500;
+  border-radius: 0.3125rem;
+  cursor: pointer;
+}
+
+.tool-option[aria-checked='true'] {
+  font-weight: 700;
+  background: var(--panel-selected);
+  color: var(--panel-accent);
+}
+
+.choice-check {
+  inline-size: 1rem;
+  block-size: 1rem;
+  position: absolute;
+  inset-inline-end: 0.625rem;
+}
+@media (hover: hover) {
+  .tool-option:hover:not([aria-checked='true']) {
+    background: var(--hover);
+  }
+}
+.tool-option:active {
+  background: var(--pressed);
+}
+.task-options :focus-visible {
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-options:popover-open {
+    transition-duration: 200ms;
+  }
+  .primary-tools:has(:popover-open) .task-options:not(:popover-open) {
+    display: none;
+    transition: none;
+  }
+  .task-options:not(:popover-open) {
+    transition-duration: 160ms;
+  }
+  .tool-option {
+    transition: background-color 120ms ease;
+  }
+}
+.task-search-field {
+  flex: 1 1 26.875rem;
+  max-inline-size: 26.875rem;
+  min-inline-size: 0;
+}
+
+.task-search {
+  position: relative;
+}
+
+.task-search input {
+  min-inline-size: 0;
+  padding-inline-start: 2.75rem;
+  border-radius: 0.4375rem;
+  font-size: 0.875rem;
+}
+
+.task-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.task-search:has(button) input {
+  padding-inline-end: 2.75rem;
+}
+
+.clear-search {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 0;
+  inline-size: 2.75rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+}
+
+.task-group summary {
+  cursor: pointer;
+  padding-block: 0.75rem;
+  min-block-size: 2.75rem;
+  font-weight: 600;
+}
+
+@media (width >= 48rem) {
+  .task-list-frame {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    padding: 0.25rem 1.25rem 0.75rem;
+  }
+}
+
+@media (width < 48rem) {
+  .task-heading {
+    min-block-size: 0;
+  }
+
+  .task-workspace {
+    margin-block-start: 0.8125rem;
+  }
+  .page-title {
+    font-size: 3.4375rem;
+    line-height: var(--display-leading);
+  }
+
+  .page-title:lang(ar) {
+    font-size: 2.4375rem;
+    line-height: 1.28;
+  }
+
+  .task-toolbar {
+    gap: 0.5rem;
+  }
+  .mobile-art {
+    display: block;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+  .desktop-art {
+    display: none;
+  }
+  .toolbar-icon {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+  .search-icon {
+    inset-inline-start: 0.625rem;
+  }
+  .task-search input {
+    padding-inline-start: 2.375rem;
+  }
+
+  .primary-tools {
+    gap: 0.5rem;
+  }
+  .tool-trigger {
+    min-inline-size: 0;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    background: transparent;
+    border: 0;
+    color: var(--accent);
+    padding: 0;
+  }
+  .tool-copy,
+  .tool-arrow {
+    display: none;
+  }
+  .details-open {
+    display: none;
+  }
+}
+@media (width>=48rem) {
+  #tasks-sort {
+    min-inline-size: 12.5625rem;
+  }
+  .tool-arrow {
+    margin-inline-start: auto;
+  }
+}
+@media (width>=48rem) and (width < 70rem) {
+  .task-toolbar {
+    flex-wrap: wrap;
+  }
+  .task-search-field {
+    flex-basis: 14rem;
+  }
+  .tool-trigger {
+    padding-inline: 0.5rem;
+  }
+}

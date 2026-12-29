@@ -37,14 +37,10 @@ import {
   validTaskTags,
 } from '../../../core/domain/task-fields';
 import type { TaskOrder } from '../../../core/workspace-v6/task-activity';
-import { dueFilters, type TaskDueFilter } from '../domain/task-rules';
 
 type View = {
   filter: TaskFilter;
   sort: TaskSort;
-  due: TaskDueFilter;
-  priority: Task['priority'] | '';
-  tag: string;
   search: string;
   pending: boolean;
   completed: boolean;
@@ -137,34 +133,13 @@ export class TasksService {
           (positions.get(b.id) ?? Number.MAX_SAFE_INTEGER),
       );
     }
-    return selected.filter(
-      (task) =>
-        (!view.priority || task.priority === view.priority) &&
-        (!view.tag || task.tags?.includes(view.tag)) &&
-        (view.due === 'any' ||
-          (view.due === 'undated'
-            ? task.dueDate === null
-            : task.dueDate !== null &&
-              (view.due === 'today'
-                ? task.dueDate === today
-                : view.due === 'upcoming'
-                  ? task.dueDate > today
-                  : task.dueDate < today))),
-    );
+    return selected;
   });
 
-  readonly tags = computed(() =>
-    [...new Set(this.records().flatMap((task) => task.tags ?? []))].sort(),
-  );
   readonly canMove = computed(() => {
     const view = this.view();
     return (
-      view.sort === 'manual' &&
-      view.filter !== 'overdue' &&
-      view.due === 'any' &&
-      !view.priority &&
-      !view.tag &&
-      !view.search.trim()
+      view.sort === 'manual' && view.filter !== 'overdue' && !view.search.trim()
     );
   });
 
@@ -277,19 +252,6 @@ export class TasksService {
     if (sort) this.saveView({ ...this.view(), sort });
   }
 
-  setDue(value: string): void {
-    const due = dueFilters.find((filter) => filter === value);
-    if (due) this.saveView({ ...this.view(), due });
-  }
-
-  setPriority(value: string): void {
-    const priority = priorities.find((item) => item === value) ?? '';
-    this.saveView({ ...this.view(), priority });
-  }
-
-  setTag(tag: string): void {
-    this.saveView({ ...this.view(), tag });
-  }
   setSearch(search: string): void {
     this.saveView({ ...this.view(), search });
   }
@@ -301,6 +263,10 @@ export class TasksService {
 
   private saveView(view: View): void {
     this.viewState.set(view);
+    this.persistView(view);
+  }
+
+  private persistView(view: View): void {
     try {
       const storage = this.document.defaultView?.localStorage;
       if (!storage) throw new Error('Storage unavailable');
@@ -315,9 +281,6 @@ export class TasksService {
     const defaults: View = {
       filter: 'all',
       sort: 'dueDate',
-      due: 'any',
-      priority: '',
-      tag: '',
       search: '',
       pending: true,
       completed: true,
@@ -327,17 +290,7 @@ export class TasksService {
       if (!raw) return defaults;
       const value: unknown = JSON.parse(raw);
       if (typeof value !== 'object' || value === null) return defaults;
-      return {
-        ...defaults,
-        due:
-          'due' in value
-            ? (dueFilters.find((item) => item === value.due) ?? defaults.due)
-            : defaults.due,
-        priority:
-          'priority' in value
-            ? (priorities.find((item) => item === value.priority) ?? '')
-            : '',
-        tag: 'tag' in value && typeof value.tag === 'string' ? value.tag : '',
+      const view: View = {
         search:
           'search' in value && typeof value.search === 'string'
             ? value.search
@@ -354,6 +307,15 @@ export class TasksService {
             ? (sorts.find((choice) => choice === value.sort) ?? defaults.sort)
             : defaults.sort,
       };
+      if (
+        'due' in value ||
+        'priority' in value ||
+        'tag' in value ||
+        ('sort' in value && value.sort === 'updated')
+      ) {
+        this.persistView(view);
+      }
+      return view;
     } catch {
       this.viewError.set(true);
       return defaults;

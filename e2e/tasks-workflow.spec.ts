@@ -6,6 +6,7 @@ async function addTask(page: Page, title: string, date?: string) {
   await dialog.getByLabel('Task title').fill(title);
   if (date) await dialog.getByLabel('Due date').fill(date);
   await dialog.getByRole('button', { name: 'Add task' }).click();
+  await expect(dialog).toBeHidden();
   await expect(
     page.getByRole('link', { name: title, exact: true }),
   ).toBeVisible();
@@ -45,13 +46,16 @@ test('search composes with status and automatic ordering, and group state surviv
   expect(
     await page.locator('app-task-list a[data-task-id]').allTextContents(),
   ).toEqual(['Review past', 'Review undated']);
-  await page.getByLabel('Filter', { exact: true }).selectOption('overdue');
+  await page.locator('#tasks-filter').click();
+  await page
+    .getByRole('menuitemradio', { name: 'Overdue', exact: true })
+    .click();
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(
     page.getByRole('searchbox', { name: 'Search tasks' }),
   ).toBeFocused();
-  await expect(page.getByLabel('Filter', { exact: true })).toHaveValue(
-    'overdue',
+  await expect(page.locator('#tasks-filter')).toHaveAccessibleName(
+    /^Filter: Overdue/,
   );
   await expect(page.getByRole('link', { name: 'Review past' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Review undated' })).toHaveCount(
@@ -256,10 +260,23 @@ test('manual and automatic sorts are available in the development Tasks route', 
   page,
 }) => {
   await page.goto('/tasks');
-  const sort = page.getByRole('combobox', { name: 'Sort by' });
+  const sort = page.locator('#tasks-sort');
   await expect(sort).toBeVisible();
-  await expect(sort.locator('option')).toHaveCount(5);
-  await sort.selectOption('manual');
+  await sort.press('ArrowDown');
+  const choices = page.getByRole('menuitemradio');
+  await expect(choices).toHaveText([
+    'Due date',
+    'Priority',
+    'Recently created',
+    'Manual',
+  ]);
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(choices.last()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(sort).toBeFocused();
+  await sort.click();
+  await page.getByRole('menuitemradio', { name: /^Manual/ }).click();
   await page.reload();
-  await expect(sort).toHaveValue('manual');
+  await expect(sort).toHaveAccessibleName('Sort: Manual');
 });

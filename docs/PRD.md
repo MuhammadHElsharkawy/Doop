@@ -499,7 +499,7 @@ Provide sorting options:
 -   Due date.
 -   Priority.
 -   Recently created.
--   Recently updated.
+-   Manual.
 
 Default sorting:
 
@@ -509,8 +509,9 @@ Default sorting:
 
 Remember the user's last selected filter and sorting preference locally.
 
-The list should include summary information for total, pending, and
-completed tasks.
+Keep total, pending and completed counts available to screen readers.
+Omit the visible summary strip. See the [D6 Tasks decision](DOOP_D6_TASKS_CHECKPOINT.md)
+for toolbar controls and compatibility with earlier saved preferences.
 
 ### 6.4 Task Creation and Editing
 

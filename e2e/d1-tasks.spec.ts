@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { decodeRecoveryPortable } from '../src/app/core/workspace-v6/codec';
 import { countDistinctCompletedTasks } from '../src/app/core/workspace-v6/task-activity';
 import type {} from './portable-v3/entry';
-import { openSettings, taskRowAction } from './shell-actions';
+import { openSettings, overviewActions, taskRowAction } from './shell-actions';
 
 async function create(page: Page, name: string, details = false) {
   await page.getByRole('button', { name: 'Add task', exact: true }).click();
@@ -22,6 +22,48 @@ async function create(page: Page, name: string, details = false) {
   await expect(form).toBeHidden();
 }
 
+test('legacy task preferences retain visible choices and discard hidden constraints', async ({
+  page,
+}) => {
+  await page.goto('/tasks');
+  await create(page, 'Alpha', true);
+  await create(page, 'Beta');
+  const legacy = {
+    filter: 'pending',
+    sort: 'updated',
+    due: 'undated',
+    priority: 'low',
+    tag: 'missing',
+    search: 'Alpha',
+    pending: true,
+    completed: false,
+  };
+  await page.evaluate((view) => {
+    localStorage.setItem('doop.tasks.view', JSON.stringify(view));
+  }, legacy);
+  await page.reload();
+  await expect(page.locator('#tasks-filter')).toHaveAccessibleName(
+    'Filter: Pending',
+  );
+  await expect(page.locator('#tasks-sort')).toHaveAccessibleName(
+    'Sort: Due date',
+  );
+  await expect(page.locator('a[data-task-id]')).toHaveText(['Alpha']);
+  expect(
+    await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('doop.tasks.view') ?? 'null'),
+    ),
+  ).toEqual({
+    filter: 'pending',
+    sort: 'dueDate',
+    search: 'Alpha',
+    pending: true,
+    completed: false,
+  });
+  await page.getByRole('searchbox').fill('');
+  await expect(page.locator('a[data-task-id]')).toHaveCount(2);
+});
+
 test('Task metadata, manual order, and completion history survive a native portable round trip', async ({
   page,
   context,
@@ -30,8 +72,9 @@ test('Task metadata, manual order, and completion history survive a native porta
   await create(page, 'Alpha', true);
   await create(page, 'Beta');
   await create(page, 'Gamma');
-  const sort = page.getByRole('combobox', { name: 'Sort by' });
-  await sort.selectOption('manual');
+  const sort = page.locator('#tasks-sort');
+  await sort.click();
+  await page.getByRole('menuitemradio', { name: /^Manual/ }).click();
   const links = page.locator('a[data-task-id]');
   const before = await links.allTextContents();
   const first = before[0];
@@ -56,16 +99,13 @@ test('Task metadata, manual order, and completion history survive a native porta
   await search.fill('');
   await expect(links).toHaveText(ordered);
 
-  await page.getByText('More filters', { exact: true }).click();
-  await page.getByLabel('Filter by tag').selectOption('Work');
-  await expect(links).toHaveText(['Alpha']);
-  await page.getByLabel('Filter by priority').selectOption('high');
-  await page.getByLabel('Filter by tag').selectOption('');
-  await page.getByLabel('Filter by due date').selectOption('upcoming');
-  await expect(links).toHaveText(['Alpha']);
-  await page.getByLabel('Filter by due date').selectOption('any');
-  await page.getByLabel('Filter by priority').selectOption('');
+  await page.locator('#tasks-filter').click();
+  const options = page.getByRole('menuitemradio');
+  await expect(options).toHaveText(['All', 'Pending', 'Completed', 'Overdue']);
+  await options.nth(1).click();
   await expect(links).toHaveText(ordered);
+  await page.locator('#tasks-filter').click();
+  await options.first().click();
 
   await page
     .getByRole('button', { name: 'Mark complete · Alpha', exact: true })
@@ -98,6 +138,8 @@ test('Task metadata, manual order, and completion history survive a native porta
     page.getByRole('button', { name: 'Reopen · Alpha' }),
   ).toBeVisible();
 
+  await page.goto('/overview');
+  await expect(overviewActions(page)).toBeEnabled();
   await openSettings(page);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export backup' }).click();
@@ -186,7 +228,8 @@ test('a silent peer order commit rejects a stale move and the refreshed order ca
   await create(page, 'One');
   await create(page, 'Two');
   await create(page, 'Three');
-  await page.getByRole('combobox', { name: 'Sort by' }).selectOption('manual');
+  await page.locator('#tasks-sort').click();
+  await page.getByRole('menuitemradio', { name: /^Manual/ }).click();
   const rows = page.locator('a[data-task-id]');
   const [top, middle, bottom] = await rows.allTextContents();
   const desktop = await page

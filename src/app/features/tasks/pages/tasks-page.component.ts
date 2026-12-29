@@ -20,7 +20,7 @@ import type { Task } from '../../../core/domain/workspace-records';
 import { LocalizationService } from '../../../core/localization/localization.service';
 import { DialogComponent } from '../../../shared/ui/dialog.component';
 import { TasksService } from '../application/tasks.service';
-import { dueFilters, filters, priorities, sorts } from '../domain/task-rules';
+import { filters, sorts } from '../domain/task-rules';
 import { TaskEditorComponent } from '../ui/task-editor.component';
 import { TaskListComponent } from '../ui/task-list.component';
 import { TaskLoadStateComponent } from '../ui/task-load-state.component';
@@ -36,80 +36,133 @@ import { TaskLoadStateComponent } from '../ui/task-load-state.component';
     RouterOutlet,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(window:scroll)': 'dismissTools()',
+    '(window:resize)': 'dismissTools()',
+  },
   templateUrl: './tasks-page.component.html',
-  styleUrl: '../../../shared/ui/record-create-action.css',
-  styles: `
-    .task-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: end;
-      gap: 0.625rem 1rem;
-      margin-block: 0.625rem;
-    }
-    .task-toolbar .task-tools {
-      flex: 0 1 22rem;
-      max-inline-size: 100%;
-      margin: 0;
-    }
-    .task-search-field {
-      flex: 0 1 26.875rem;
-      max-inline-size: 100%;
-    }
-    .task-search-field label {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-    .task-counts {
-      display: flex;
-      flex-wrap: wrap;
-      padding-block: 0.4rem;
-      border-block-start: 0;
-    }
-    .task-counts > div {
-      display: flex;
-      align-items: baseline;
-      gap: 0.375rem;
-    }
-    .task-counts dd {
-      font-size: 0.875rem;
-    }
-    .task-group summary {
-      cursor: pointer;
-      padding-block: 0.75rem;
-      min-block-size: 2.75rem;
-      font-weight: 600;
-    }
-    .task-search {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-    .task-search input {
-      min-inline-size: 0;
-    }
-    @media (width < 48rem) {
-      .task-tools select {
-        border-color: transparent;
-        background-color: transparent;
-      }
-      .details-open {
-        display: none;
-      }
-    }
-  `,
+  styleUrls: [
+    '../../../shared/ui/record-create-action.css',
+    './tasks-page.component.css',
+  ],
 })
 export class TasksPageComponent {
   protected readonly tasks = inject(TasksService);
   protected readonly locale = inject(LocalizationService);
   protected readonly text = injectTaskText();
+  protected readonly tools = ['filter', 'sort'] as const;
+  protected showOptions(event: Event, panel: HTMLElement): void {
+    event.preventDefault();
+    if (!panel.matches(':popover-open')) panel.showPopover();
+    this.focusSelection(panel);
+  }
+
+  protected placePanel(
+    event: Event,
+    panel: HTMLElement,
+    trigger: HTMLButtonElement,
+  ): void {
+    if ((event as ToggleEvent).newState !== 'open') return;
+    panel.scrollTop = 0;
+    const bounds = trigger.getBoundingClientRect();
+    const viewport = this.document.documentElement;
+    const rtl = trigger.matches(':dir(rtl)');
+    const end = rtl ? bounds.left : viewport.clientWidth - bounds.right;
+    const below = viewport.clientHeight - bounds.bottom;
+    const above = below < 320 && bounds.top > below;
+    panel.style.setProperty('--tool-end', Math.max(12, end) + 'px');
+    panel.style.setProperty(
+      '--tool-anchor',
+      (above ? viewport.clientHeight - bounds.top : bounds.bottom) + 8 + 'px',
+    );
+    panel.style.setProperty(
+      '--tool-space',
+      Math.max(0, (above ? bounds.top : below) - 20) + 'px',
+    );
+    panel.classList.toggle('above', above);
+  }
+
+  protected focusSelection(panel: HTMLElement): void {
+    if (
+      !panel.matches(':popover-open') ||
+      panel.contains(this.document.activeElement)
+    )
+      return;
+    for (const entry of panel.querySelectorAll<HTMLButtonElement>(
+      '[role="menuitemradio"]',
+    )) {
+      const checked = entry.getAttribute('aria-checked') === 'true';
+      entry.tabIndex = checked ? 0 : -1;
+      if (checked) entry.focus({ preventScroll: true });
+    }
+  }
+
+  protected onPanelBlur(
+    event: FocusEvent,
+    panel: HTMLElement,
+    trigger: HTMLButtonElement,
+  ): void {
+    const next = event.relatedTarget;
+    if (
+      next instanceof HTMLElement &&
+      next !== trigger &&
+      !panel.contains(next) &&
+      panel.matches(':popover-open')
+    )
+      panel.hidePopover();
+  }
+
+  protected choose(
+    tool: 'filter' | 'sort',
+    value: string,
+    panel: HTMLElement,
+    trigger: HTMLButtonElement,
+  ): void {
+    if (tool === 'filter') this.tasks.setFilter(value);
+    else this.tasks.setSort(value);
+    panel.hidePopover();
+    trigger.focus({ preventScroll: true });
+  }
+
+  protected navigate(
+    event: KeyboardEvent,
+    panel: HTMLElement,
+    trigger: HTMLButtonElement,
+  ): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      panel.hidePopover();
+      trigger.focus({ preventScroll: true });
+      return;
+    }
+    const items = Array.from(
+      panel.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'),
+    );
+    const i = items.indexOf(event.target as HTMLButtonElement);
+    if (i < 0) return;
+    const last = items.length - 1;
+    const next: Partial<Record<string, number>> = {
+      Home: 0,
+      End: last,
+      ArrowUp: i === 0 ? last : i - 1,
+      ArrowDown: i === last ? 0 : i + 1,
+    };
+    const index = next[event.key];
+    if (index === undefined) return;
+    event.preventDefault();
+    items[i].tabIndex = -1;
+    items[index].tabIndex = 0;
+    items[index].focus();
+  }
+
+  protected dismissTools(): void {
+    this.listContext()
+      .nativeElement.querySelector<HTMLElement>('.task-options:popover-open')
+      ?.hidePopover();
+  }
+
   protected readonly filters = filters;
   protected readonly sorts = sorts;
-  protected readonly dueFilters = dueFilters;
-  protected readonly priorities = priorities;
   protected readonly moveError = signal(false);
   protected readonly numbers = computed(
     () => new Intl.NumberFormat(this.locale.language()),

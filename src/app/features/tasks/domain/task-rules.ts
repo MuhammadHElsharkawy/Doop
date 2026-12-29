@@ -11,21 +11,7 @@ import type {
 
 export const priorities = ['low', 'medium', 'high'] as const;
 export const filters = ['all', 'pending', 'completed', 'overdue'] as const;
-export const sorts = [
-  'dueDate',
-  'priority',
-  'created',
-  'updated',
-  'manual',
-] as const;
-export const dueFilters = [
-  'any',
-  'today',
-  'upcoming',
-  'past',
-  'undated',
-] as const;
-export type TaskDueFilter = (typeof dueFilters)[number];
+export const sorts = ['dueDate', 'priority', 'created', 'manual'] as const;
 export type TaskFilter = (typeof filters)[number];
 export type TaskSort = (typeof sorts)[number];
 export type TaskDraft = Pick<
@@ -62,7 +48,6 @@ export function selectTasks(
     dueDate: (a: Task, b: Task) => byDue(a, b) || withPriority(a, b),
     priority: (a: Task, b: Task) => withPriority(a, b) || byDue(a, b),
     created: (a: Task, b: Task) => b.createdAt.localeCompare(a.createdAt),
-    updated: byUpdated,
     manual: (a: Task, b: Task) => byDue(a, b) || withPriority(a, b),
   }[sort];
   return tasks

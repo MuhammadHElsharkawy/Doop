@@ -18,9 +18,9 @@
     </button>
   </header>
 
-  <div class="mt-6">
+  <div class="task-workspace">
     <app-task-load-state>
-      <dl class="task-summary task-counts">
+      <dl class="sr-only">
         <div>
           <dt>{{ text().total }}</dt>
           <dd>{{ numbers().format(tasks.counts().total) }}</dd>
@@ -36,8 +36,36 @@
       </dl>
       <div class="task-toolbar">
         <div class="task-field task-search-field">
-          <label for="task-search">{{ text().searchTasks }}</label>
+          <label class="sr-only" for="task-search">{{
+            text().searchTasks
+          }}</label>
           <div class="task-search">
+            <span class="toolbar-icon search-icon" aria-hidden="true"
+              ><svg
+                aria-hidden="true"
+                class="desktop-art"
+                viewBox="287 158 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+              >
+                <path
+                  d="M298.2501220703125,169.25L302.0001220703125,173M299.3751220703125,165.875C299.3751220703125,163.4000244140625,297.3502197265625,161.375,294.8751220703125,161.375C292.4000244140625,161.375,290.3751220703125,163.4000244140625,290.3751220703125,165.875C290.3751220703125,168.3499755859375,292.4000244140625,170.375,294.8751220703125,170.375C297.3502197265625,170.375,299.3751220703125,168.3499755859375,299.3751220703125,165.875Z"
+                /></svg
+              ><svg
+                aria-hidden="true"
+                class="mobile-art"
+                viewBox="30 122 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+              >
+                <path
+                  d="M43.3326416015625,131.08334350585938C43.3326416015625,128.60415649414062,41.5621337890625,126.83334350585938,39.0826416015625,126.83334350585938C36.6041259765625,126.83334350585938,34.8326416015625,128.60415649414062,34.8326416015625,131.08334350585938C34.8326416015625,133.5625,36.6041259765625,135.33334350585938,39.0826416015625,135.33334350585938C41.5621337890625,135.33334350585938,43.3326416015625,133.5625,43.3326416015625,131.08334350585938ZM41.9166259765625,133.91665649414062L46.1666259765625,138.16665649414062"
+                /></svg
+            ></span>
             <input
               #searchInput
               id="task-search"
@@ -50,129 +78,150 @@
             @if (search()) {
               <button
                 type="button"
-                class="task-button"
+                class="task-button clear-search"
                 (click)="tasks.setSearch(''); searchInput.focus()"
               >
-                {{ text().clearSearch }}
+                <app-icon name="close" />
+                <span class="sr-only">{{ text().clearSearch }}</span>
               </button>
             }
           </div>
         </div>
-        <div class="task-tools">
-          <div class="task-field">
-            <label for="tasks-filter">{{ text().filter }}</label>
-            <select
-              #filter
-              id="tasks-filter"
-              (change)="tasks.setFilter(filter.value)"
+        <div class="primary-tools">
+          @for (tool of tools; track tool) {
+            @let filtering = tool === 'filter';
+            @let current = tasks.view()[tool];
+            @let label = filtering ? text().filter : text().sortLabel;
+            @let selection = text()[current];
+            <button
+              type="button"
+              #trigger
+              class="task-button tool-trigger"
+              [id]="'tasks-' + tool"
+              [attr.popovertarget]="tool + '-options'"
+              aria-haspopup="dialog"
+              [attr.aria-controls]="tool + '-options'"
+              [class.selected]="
+                filtering ? current !== 'all' : current !== 'dueDate'
+              "
+              [attr.aria-label]="label + ': ' + selection"
+              [title]="label + ': ' + selection"
+              (keydown.arrowdown)="showOptions($event, panel)"
+              (keydown.arrowup)="showOptions($event, panel)"
             >
-              @for (value of filters; track value) {
-                <option
-                  [value]="value"
-                  [selected]="tasks.view().filter === value"
-                >
-                  {{ text()[value] }}
-                </option>
-              }
-            </select>
-          </div>
-          <div class="task-field">
-            <label for="tasks-sort">{{ text().sort }}</label>
-            <select #sort id="tasks-sort" (change)="tasks.setSort(sort.value)">
-              @for (value of sorts; track value) {
-                <option
-                  [value]="value"
-                  [selected]="tasks.view().sort === value"
-                >
-                  {{ text()[value] }}
-                </option>
-              }
-            </select>
-          </div>
+              <span class="toolbar-icon" aria-hidden="true">
+                @if (filtering) {
+                  <svg
+                    aria-hidden="true"
+                    class="desktop-art"
+                    viewBox="1042 158 18 18"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.65"
+                    stroke-linecap="round"
+                  >
+                    <path
+                      d="M1045.0001220703125,161.75L1057.0001220703125,161.75L1052.5001220703125,167L1052.5001220703125,172.25L1049.5001220703125,170.75L1049.5001220703125,167Z"
+                    /></svg
+                  ><svg
+                    aria-hidden="true"
+                    class="mobile-art"
+                    viewBox="286 122 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  >
+                    <path
+                      d="M290.5592041015625,124.2650146484375L301.4400634765625,124.2650146484375C303.4801025390625,124.2650146484375,304.4146728515625,126.30499267578125,302.9693603515625,127.92001342773438L298.5494384765625,132.510009765625L298.5494384765625,138.885009765625C298.5494384765625,139.7349853515625,297.7847900390625,140.07501220703125,297.1051025390625,139.7349853515625L294.3843994140625,138.29000854492188C294.0445556640625,138.1199951171875,293.7896728515625,137.77999877929688,293.7896728515625,137.35501098632812L293.7896728515625,132.510009765625L289.1998291015625,128.0050048828125C287.5845947265625,126.47500610351562,288.4342041015625,124.2650146484375,290.5592041015625,124.2650146484375Z"
+                    />
+                  </svg>
+                } @else {
+                  <svg
+                    aria-hidden="true"
+                    class="desktop-art"
+                    viewBox="1184 158 18 18"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.65"
+                    stroke-linecap="round"
+                  >
+                    <path
+                      d="M1189.2501220703125,170.75L1189.2501220703125,161.75M1186.2501220703125,164.75L1189.2501220703125,161.75L1192.2501220703125,164.75M1196.7501220703125,163.25L1196.7501220703125,172.25M1193.7501220703125,169.25L1196.7501220703125,172.25L1199.7501220703125,169.25"
+                    /></svg
+                  ><svg
+                    aria-hidden="true"
+                    class="mobile-art"
+                    viewBox="338 122 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                  >
+                    <path
+                      d="M343.8326416015625,125.33334350585938L343.8326416015625,138.66665649414062M340.4996337890625,135.33334350585938L343.8326416015625,138.66665649414062L347.1666259765625,135.33334350585938M347.9996337890625,126.16665649414062L356.3326416015625,126.16665649414062M347.9996337890625,129.5L354.6666259765625,129.5M347.9996337890625,132.83334350585938L352.1666259765625,132.83334350585938"
+                    />
+                  </svg>
+                }
+              </span>
+              <span class="tool-copy">{{ label }}: {{ selection }}</span>
+              <svg
+                aria-hidden="true"
+                class="tool-arrow desktop-art"
+                viewBox="1133.5 158 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+              >
+                <path
+                  d="M1137.5416259765625,164.375L1142.5001220703125,169.33331298828125L1147.4581298828125,164.375"
+                />
+              </svg>
+            </button>
+            <div
+              #panel
+              popover="auto"
+              [id]="tool + '-options'"
+              class="task-options"
+              role="dialog"
+              [attr.aria-label]="label"
+              (beforetoggle)="placePanel($event, panel, trigger)"
+              (toggle)="focusSelection(panel)"
+              (focusout)="onPanelBlur($event, panel, trigger)"
+              (keydown)="navigate($event, panel, trigger)"
+            >
+              <div role="menu" [attr.aria-label]="label">
+                @for (value of filtering ? filters : sorts; track value) {
+                  <button
+                    class="tool-option"
+                    role="menuitemradio"
+                    [attr.aria-checked]="value === current"
+                    type="button"
+                    [attr.tabindex]="value === current ? 0 : -1"
+                    (click)="choose(tool, value, panel, trigger)"
+                  >
+                    <span>{{ text()[value] }}</span>
+                    @if (value === current) {
+                      <svg
+                        class="choice-check"
+                        viewBox="170 24 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.75"
+                        stroke-linecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M172,32L177,36L184,28" />
+                      </svg>
+                    }
+                  </button>
+                }
+              </div>
+            </div>
+          }
         </div>
       </div>
-
-      <details
-        class="task-group"
-        [open]="
-          tasks.view().due !== 'any' ||
-          !!tasks.view().priority ||
-          !!tasks.view().tag
-        "
-      >
-        <summary>
-          {{ text().additionalFilters }}
-          @if (
-            tasks.view().due !== 'any' ||
-            tasks.view().priority ||
-            tasks.view().tag
-          ) {
-            · {{ text().filtersApplied }}
-          }
-        </summary>
-        <div class="task-tools">
-          <div class="task-field">
-            <label for="tasks-due-filter">{{ text().dueFilter }}</label>
-            <select
-              #due
-              id="tasks-due-filter"
-              (change)="tasks.setDue(due.value)"
-            >
-              @for (value of dueFilters; track value) {
-                <option [value]="value" [selected]="tasks.view().due === value">
-                  {{ text()[value] }}
-                </option>
-              }
-            </select>
-          </div>
-          <div class="task-field">
-            <label for="tasks-priority-filter">{{
-              text().priorityFilter
-            }}</label>
-            <select
-              #priority
-              id="tasks-priority-filter"
-              (change)="tasks.setPriority(priority.value)"
-            >
-              <option value="" [selected]="!tasks.view().priority">
-                {{ text().anyPriority }}
-              </option>
-              @for (value of priorities; track value) {
-                <option
-                  [value]="value"
-                  [selected]="tasks.view().priority === value"
-                >
-                  {{ text()[value] }}
-                </option>
-              }
-            </select>
-          </div>
-          <div class="task-field">
-            <label for="tasks-tag-filter">{{ text().tagFilter }}</label>
-            <select
-              #tag
-              id="tasks-tag-filter"
-              (change)="tasks.setTag(tag.value)"
-            >
-              <option value="" [selected]="!tasks.view().tag">
-                {{ text().anyTag }}
-              </option>
-              @if (
-                tasks.view().tag && !tasks.tags().includes(tasks.view().tag)
-              ) {
-                <option [value]="tasks.view().tag" selected>
-                  {{ tasks.view().tag }}
-                </option>
-              }
-              @for (value of tasks.tags(); track value) {
-                <option [value]="value" [selected]="tasks.view().tag === value">
-                  {{ value }}
-                </option>
-              }
-            </select>
-          </div>
-        </div>
-      </details>
       @if (tasks.view().sort === 'manual' && !tasks.canMove()) {
         <p class="text-muted" role="status">{{ text().manualFiltered }}</p>
       }
@@ -218,41 +267,43 @@
       }
 
       @if (grouped().pending.length || grouped().completed.length) {
-        @for (group of groups; track group) {
-          @if (grouped()[group].length) {
-            <details
-              #groupDisclosure
-              class="task-group"
-              [open]="expanded()[group]"
-              (toggle)="setExpanded(group, groupDisclosure.open)"
-            >
-              <summary>
-                {{ text()[group] }}
-                <bdi>({{ numbers().format(grouped()[group].length) }})</bdi>
-              </summary>
-              <app-task-list
-                [tasks]="grouped()[group]"
-                [today]="tasks.today()"
-                [counts]="tasks.sessionCounts()"
-                [management]="true"
-                [manual]="tasks.canMove()"
-                (move)="moveTask($event.task, $event.delta)"
-                [busy]="tasks.busy()"
-                (detailsRequested)="rememberOrigin($event)"
-                (toggleCompletion)="toggle($event.task, $event.trigger)"
-                (edit)="editor.open($event.trigger, $event.task)"
-                (remove)="
-                  askDelete(
-                    $event.task,
-                    $event.trigger,
-                    deleteDialog,
-                    cancelDelete
-                  )
-                "
-              />
-            </details>
+        <div class="task-list-frame">
+          @for (group of groups; track group) {
+            @if (grouped()[group].length) {
+              <details
+                #groupDisclosure
+                class="task-group"
+                [open]="expanded()[group]"
+                (toggle)="setExpanded(group, groupDisclosure.open)"
+              >
+                <summary>
+                  {{ text()[group] }}
+                  <bdi>({{ numbers().format(grouped()[group].length) }})</bdi>
+                </summary>
+                <app-task-list
+                  [tasks]="grouped()[group]"
+                  [today]="tasks.today()"
+                  [counts]="tasks.sessionCounts()"
+                  [management]="true"
+                  [manual]="tasks.canMove()"
+                  (move)="moveTask($event.task, $event.delta)"
+                  [busy]="tasks.busy()"
+                  (detailsRequested)="rememberOrigin($event)"
+                  (toggleCompletion)="toggle($event.task, $event.trigger)"
+                  (edit)="editor.open($event.trigger, $event.task)"
+                  (remove)="
+                    askDelete(
+                      $event.task,
+                      $event.trigger,
+                      deleteDialog,
+                      cancelDelete
+                    )
+                  "
+                />
+              </details>
+            }
           }
-        }
+        </div>
       } @else {
         <p class="notice text-muted" role="status">
           {{

@@ -5,6 +5,19 @@
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
 }
 
+.tasks-shell main {
+  padding-block-start: 3rem;
+  padding-inline: clamp(1.5rem, 4.375vw, 3.9375rem);
+}
+
+@media (width < 48rem) {
+  .tasks-shell main {
+    padding-block-start: max(2.1875rem, calc(env(safe-area-inset-top) + 1rem));
+    padding-inline: clamp(1rem, 5.13vw, 1.25rem);
+    padding-block-end: calc(var(--dock-height) + 5.25rem);
+  }
+}
+
 .workspace.compact {
   --sidebar-width: 4.25rem;
 }

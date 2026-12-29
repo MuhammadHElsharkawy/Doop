@@ -564,10 +564,14 @@ test('tracks the committed Overview workload across tabs, edits, retries and rel
   await expect(count).toHaveText('2 of 8');
 
   await peer.goto('/tasks');
-  await peer.getByLabel('Filter', { exact: true }).selectOption('completed');
+  await peer.locator('#tasks-filter').click();
+  await peer
+    .getByRole('menuitemradio', { name: 'Completed', exact: true })
+    .click();
   await peer.getByRole('button', { name: 'Reopen · ' + titles[4] }).click();
   await expect(count).toHaveText('1 of 8');
-  await peer.getByLabel('Filter', { exact: true }).selectOption('all');
+  await peer.locator('#tasks-filter').click();
+  await peer.getByRole('menuitemradio', { name: 'All', exact: true }).click();
   await (await taskRowAction(peer, 'Edit', 'Future review')).click();
   const edit = peer.getByRole('dialog', { name: 'Edit task' });
   await edit.getByLabel('Due date').fill('2026-11-26');

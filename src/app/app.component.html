@@ -9,6 +9,7 @@
   class="workspace"
   [class.compact]="compact()"
   [class.overview-shell]="overviewRoute()"
+  [class.tasks-shell]="tasksRoute()"
 >
   <header class="workspace-header">
     <span class="wordmark" lang="en" dir="ltr">
@@ -27,7 +28,7 @@
       >
         <app-icon name="settings" />
       </button>
-    } @else {
+    } @else if (!tasksRoute()) {
       <button
         #accountButton
         type="button"

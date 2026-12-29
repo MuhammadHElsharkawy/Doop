@@ -69,23 +69,33 @@ test('creates from Overview, completes and undoes, and manages the same task fro
     await taskRowInvoker(page, 'Edit', 'Read project brief'),
   ).toBeFocused();
 
-  await page.getByLabel('Filter', { exact: true }).selectOption('overdue');
-  await page.getByLabel('Sort by').selectOption('priority');
+  await page.locator('#tasks-filter').click();
+  await page
+    .getByRole('menuitemradio', { name: 'Overdue', exact: true })
+    .click();
+  await page.locator('#tasks-sort').click();
+  await page.getByRole('menuitemradio', { name: /^Priority/ }).click();
   await page.reload();
-  await expect(page.getByLabel('Filter', { exact: true })).toHaveValue(
-    'overdue',
+  await expect(page.locator('#tasks-filter')).toHaveAccessibleName(
+    /^Filter: Overdue/,
   );
-  await expect(page.getByLabel('Sort by')).toHaveValue('priority');
+  await expect(page.locator('#tasks-sort')).toHaveAccessibleName(
+    'Sort: Priority',
+  );
   await expect(page.locator('time')).toHaveAttribute('datetime', '2000-01-02');
   await page
     .getByRole('button', { name: 'Mark complete · Read project brief' })
     .click();
   await expect(page.getByText('No tasks match this filter.')).toBeVisible();
-  await page.getByLabel('Filter', { exact: true }).selectOption('completed');
+  await page.locator('#tasks-filter').click();
+  await page
+    .getByRole('menuitemradio', { name: 'Completed', exact: true })
+    .click();
   await page
     .getByRole('button', { name: 'Reopen · Read project brief' })
     .click();
-  await page.getByLabel('Filter', { exact: true }).selectOption('all');
+  await page.locator('#tasks-filter').click();
+  await page.getByRole('menuitemradio', { name: 'All', exact: true }).click();
 
   const remove = await taskRowAction(page, 'Delete', 'Read project brief');
   await remove.click();

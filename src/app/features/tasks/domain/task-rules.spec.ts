@@ -106,7 +106,6 @@ it('filters and sorts tasks with due dates, priorities, and timestamps', () => {
     selectTasks(records, today, 'pending', 'priority').map(({ id }) => id),
   ).toEqual(['yesterday high', 'undated', 'today', 'yesterday low']);
   expect(selectTasks(records, today, 'all', 'created')[0]?.id).toBe('undated');
-  expect(selectTasks(records, today, 'all', 'updated')[0]?.id).toBe('today');
   expect(isOverdue(task('due', { dueDate: today }), today)).toBe(false);
   expect(isOverdue(task('due', { dueDate: today }), day('2026-06-03'))).toBe(
     true,

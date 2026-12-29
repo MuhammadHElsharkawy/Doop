@@ -76,6 +76,9 @@ export class AppComponent {
           );
         } else if (event instanceof NavigationEnd) {
           this.failedRoute.set(null);
+          this.tasksRoute.set(
+            /^\/tasks(?:[?#]|$)/.test(event.urlAfterRedirects),
+          );
           this.overviewRoute.set(
             /^\/overview(?:[?#]|$)/.test(event.urlAfterRedirects),
           );
@@ -87,6 +90,7 @@ export class AppComponent {
   protected readonly preferences = inject(PreferencesService);
   protected readonly persistence = inject(PersistenceService);
   protected readonly destinations = destinations;
+  protected readonly tasksRoute = signal(false);
   protected readonly overviewRoute = signal(false);
   protected readonly settingsRequested = signal(false);
   private readonly compactByFit = signal(false);

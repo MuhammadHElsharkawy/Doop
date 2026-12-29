@@ -55,8 +55,12 @@ test('details supports deep links, Back and Forward, missing and deleted rows, a
   const link = await createFromTasks(page, 'Follow the task');
   const url = await link.getAttribute('href');
   expect(url).toMatch(/^\/tasks\/[^/]+$/);
-  await page.getByLabel('Filter', { exact: true }).selectOption('pending');
-  await page.getByLabel('Sort by').selectOption('priority');
+  await page.locator('#tasks-filter').click();
+  await page
+    .getByRole('menuitemradio', { name: 'Pending', exact: true })
+    .click();
+  await page.locator('#tasks-sort').click();
+  await page.getByRole('menuitemradio', { name: /^Priority/ }).click();
   await link.press('Enter');
   const details = page.locator('app-task-details');
   const heading = details.getByRole('heading', {
@@ -71,7 +75,7 @@ test('details supports deep links, Back and Forward, missing and deleted rows, a
     await expect(
       details.getByRole('region', { name: 'Task details' }),
     ).toBeVisible();
-    await expect(page.getByLabel('Filter', { exact: true })).toBeHidden();
+    await expect(page.locator('#tasks-filter')).toBeHidden();
   } else {
     await expect(
       page.getByRole('dialog', { name: 'Task details' }),
@@ -81,10 +85,12 @@ test('details supports deep links, Back and Forward, missing and deleted rows, a
   }
   await page.goBack();
   await expect(link).toBeFocused();
-  await expect(page.getByLabel('Filter', { exact: true })).toHaveValue(
-    'pending',
+  await expect(page.locator('#tasks-filter')).toHaveAccessibleName(
+    /^Filter: Pending/,
   );
-  await expect(page.getByLabel('Sort by')).toHaveValue('priority');
+  await expect(page.locator('#tasks-sort')).toHaveAccessibleName(
+    'Sort: Priority',
+  );
   await page.goForward();
   await expect(heading).toBeFocused();
   if (isMobile)
