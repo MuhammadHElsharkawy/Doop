@@ -223,11 +223,61 @@
   color: var(--accent);
 }
 
+.task-group + .task-group {
+  border-block-start: 1px solid var(--border);
+}
 .task-group summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6875rem;
   cursor: pointer;
-  padding-block: 0.75rem;
-  min-block-size: 2.75rem;
-  font-weight: 600;
+  min-block-size: 3.125rem;
+  font-family: var(--font-display);
+  font-size: 1.6875rem;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text);
+}
+.task-group summary:lang(ar) {
+  font-size: 1.25rem;
+  line-height: 1.5;
+}
+.task-group summary::before {
+  display: none;
+}
+.task-group summary svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--muted);
+}
+.task-group:not([open]) summary svg {
+  rotate: -90deg;
+}
+.task-group:not([open]):dir(rtl) summary svg {
+  rotate: 90deg;
+}
+.task-group summary bdi {
+  margin-inline-start: auto;
+  font: 600 0.875rem/1.4 var(--font-body);
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-group summary svg {
+    transition: rotate var(--motion-section) var(--motion-ease);
+  }
+}
+@media (width < 48rem) {
+  .task-group summary {
+    gap: 0.375rem;
+    font-size: 1.5625rem;
+    min-block-size: 2.75rem;
+  }
+  .task-group summary:lang(ar) {
+    font-size: 1.125rem;
+  }
+  .task-group summary bdi {
+    font-size: 0.75rem;
+  }
 }
 
 @media (width >= 48rem) {

@@ -28,6 +28,7 @@ import {
   sorts,
   type TaskDraft,
   type TaskFilter,
+  type TaskGroup,
   type TaskSort,
 } from '../domain/task-rules';
 
@@ -44,6 +45,10 @@ type View = {
   search: string;
   pending: boolean;
   completed: boolean;
+  today: boolean;
+  overdue: boolean;
+  upcoming: boolean;
+  undated: boolean;
 };
 
 export type TaskDetailField =
@@ -144,7 +149,7 @@ export class TasksService {
   });
 
   async move(task: Task, delta: number): Promise<void> {
-    if (!this.canMove()) return;
+    if (!this.canMove() || task.status !== 'pending' || this.busy()) return;
     const ids = this.visible()
       .filter((row) => row.status === task.status)
       .map((row) => row.id);
@@ -256,7 +261,7 @@ export class TasksService {
     this.saveView({ ...this.view(), search });
   }
 
-  setGroup(group: Task['status'], open: boolean): void {
+  setGroup(group: TaskGroup, open: boolean): void {
     if (this.view()[group] !== open)
       this.saveView({ ...this.view(), [group]: open });
   }
@@ -283,7 +288,11 @@ export class TasksService {
       sort: 'dueDate',
       search: '',
       pending: true,
-      completed: true,
+      completed: false,
+      overdue: true,
+      today: true,
+      upcoming: true,
+      undated: true,
     };
     try {
       const raw = this.document.defaultView?.localStorage.getItem(viewKey);
@@ -296,7 +305,11 @@ export class TasksService {
             ? value.search
             : '',
         pending: !('pending' in value) || value.pending !== false,
-        completed: !('completed' in value) || value.completed !== false,
+        completed: 'completed' in value && value.completed === true,
+        overdue: !('overdue' in value) || value.overdue !== false,
+        today: !('today' in value) || value.today !== false,
+        upcoming: !('upcoming' in value) || value.upcoming !== false,
+        undated: !('undated' in value) || value.undated !== false,
         filter:
           'filter' in value
             ? (filters.find((choice) => choice === value.filter) ??

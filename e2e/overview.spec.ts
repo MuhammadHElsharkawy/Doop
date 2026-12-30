@@ -568,6 +568,7 @@ test('tracks the committed Overview workload across tabs, edits, retries and rel
   await peer
     .getByRole('menuitemradio', { name: 'Completed', exact: true })
     .click();
+  await peer.locator('[data-group="completed"] summary').click();
   await peer.getByRole('button', { name: 'Reopen · ' + titles[4] }).click();
   await expect(count).toHaveText('1 of 8');
   await peer.locator('#tasks-filter').click();

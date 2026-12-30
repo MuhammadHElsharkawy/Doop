@@ -91,6 +91,7 @@ test('creates from Overview, completes and undoes, and manages the same task fro
   await page
     .getByRole('menuitemradio', { name: 'Completed', exact: true })
     .click();
+  await page.locator('[data-group="completed"] summary').click();
   await page
     .getByRole('button', { name: 'Reopen · Read project brief' })
     .click();

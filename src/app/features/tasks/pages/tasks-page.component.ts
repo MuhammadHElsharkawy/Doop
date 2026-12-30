@@ -20,7 +20,13 @@ import type { Task } from '../../../core/domain/workspace-records';
 import { LocalizationService } from '../../../core/localization/localization.service';
 import { DialogComponent } from '../../../shared/ui/dialog.component';
 import { TasksService } from '../application/tasks.service';
-import { filters, sorts } from '../domain/task-rules';
+import {
+  dateGroups,
+  filters,
+  sorts,
+  taskGroup,
+  type TaskGroup,
+} from '../domain/task-rules';
 import { TaskEditorComponent } from '../ui/task-editor.component';
 import { TaskListComponent } from '../ui/task-list.component';
 import { TaskLoadStateComponent } from '../ui/task-load-state.component';
@@ -168,17 +174,27 @@ export class TasksPageComponent {
     () => new Intl.NumberFormat(this.locale.language()),
   );
   protected readonly search = computed(() => this.tasks.view().search);
-  protected readonly groups = ['pending', 'completed'] as const;
+  protected readonly groups = computed<readonly TaskGroup[]>(() =>
+    this.tasks.view().sort === 'manual'
+      ? ['pending', 'completed']
+      : [...dateGroups, 'completed'],
+  );
   protected readonly expanded = this.tasks.view;
   protected readonly grouped = computed(() => {
     const query = this.search()
       .trim()
       .normalize()
       .toLocaleLowerCase(this.locale.language());
-    const grouped: Record<Task['status'], Task[]> = {
+    const grouped: Record<TaskGroup, Task[]> = {
+      overdue: [],
+      today: [],
+      upcoming: [],
+      undated: [],
       pending: [],
       completed: [],
     };
+    const today = this.tasks.today();
+    const sort = this.tasks.view().sort;
     for (const task of this.tasks.visible()) {
       if (
         !query ||
@@ -187,10 +203,13 @@ export class TasksPageComponent {
           .toLocaleLowerCase(this.locale.language())
           .includes(query)
       )
-        grouped[task.status].push(task);
+        grouped[taskGroup(task, today, sort)].push(task);
     }
     return grouped;
   });
+  protected readonly hasRows = computed(() =>
+    this.groups().some((group) => this.grouped()[group].length),
+  );
   protected readonly undoable = signal<{
     task: Task;
     kind: 'delete' | 'complete';
@@ -203,7 +222,6 @@ export class TasksPageComponent {
   protected readonly actionError = signal(false);
   protected readonly detailsOpen = signal(false);
   protected readonly feedback = signal<
-    | 'moved'
     | 'saved'
     | 'deleted'
     | 'marked'
@@ -293,19 +311,55 @@ export class TasksPageComponent {
     this.focusAfterChange(trigger);
   }
 
-  protected setExpanded(group: Task['status'], open: boolean): void {
-    this.tasks.setGroup(group, open);
+  protected toggleGroup(event: MouseEvent, group: TaskGroup): void {
+    // Native toggle fires asynchronously and can be lost on immediate reload.
+    event.preventDefault();
+    this.tasks.setGroup(group, !this.expanded()[group]);
   }
 
+  protected readonly moveNotice = signal('');
   protected async moveTask(task: Task, delta: number): Promise<void> {
+    if (this.tasks.busy() || !this.tasks.canMove()) return;
+    const rows = this.grouped().pending;
+    const source = rows.indexOf(task);
+    const target = source + delta;
+    if (source < 0 || !rows[target]) return;
+    const focused = this.document.activeElement;
     this.moveError.set(false);
+    this.moveNotice.set('');
     try {
       await this.tasks.move(task, delta);
-      this.feedback.set('moved');
+      this.moveNotice.set(
+        task.title +
+          ' · ' +
+          this.text().position +
+          ' ' +
+          this.numbers().format(target + 1) +
+          ' / ' +
+          this.numbers().format(rows.length),
+      );
     } catch {
       this.moveError.set(true);
     }
-    this.focusAfterChange(undefined, false, task.id);
+    afterNextRender(
+      () => {
+        const handle = Array.from(
+          this.listContext().nativeElement.querySelectorAll<HTMLButtonElement>(
+            '[data-reorder]',
+          ),
+        ).find((button) => button.dataset['reorder'] === task.id);
+        if (
+          handle &&
+          (this.document.activeElement === this.document.body ||
+            this.document.activeElement === focused ||
+            this.document.activeElement === handle)
+        ) {
+          handle.focus({ preventScroll: true });
+          handle.scrollIntoView({ block: 'nearest' });
+        }
+      },
+      { injector: this.injector },
+    );
   }
 
   protected async undo(): Promise<void> {

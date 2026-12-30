@@ -701,10 +701,17 @@ export async function developmentView(
           throw new DOMException('Manual order changed', 'ConstraintError');
         const from = ids.indexOf(id);
         const to = from + delta;
-        if (from < 0 || to < 0 || to >= ids.length || Math.abs(delta) !== 1)
+        if (
+          from < 0 ||
+          to < 0 ||
+          to >= ids.length ||
+          !Number.isInteger(delta) ||
+          delta === 0
+        )
           throw new DOMException('Invalid move', 'ConstraintError');
         const moved = [...ids];
-        [moved[from], moved[to]] = [moved[to], moved[from]];
+        moved.splice(from, 1);
+        moved.splice(to, 0, id);
         const row: TaskOrder = {
           group,
           revision: head.data.workspace.sourceRevision + 1,

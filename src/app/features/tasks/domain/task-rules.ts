@@ -14,6 +14,20 @@ export const filters = ['all', 'pending', 'completed', 'overdue'] as const;
 export const sorts = ['dueDate', 'priority', 'created', 'manual'] as const;
 export type TaskFilter = (typeof filters)[number];
 export type TaskSort = (typeof sorts)[number];
+export const dateGroups = ['overdue', 'today', 'upcoming', 'undated'] as const;
+export type TaskGroup = (typeof dateGroups)[number] | Task['status'];
+
+export function taskGroup(
+  task: Task,
+  today: LocalDate,
+  sort: TaskSort,
+): TaskGroup {
+  if (task.status === 'completed' || sort === 'manual') return task.status;
+  if (task.dueDate === null) return 'undated';
+  if (task.dueDate === today) return 'today';
+  return task.dueDate < today ? 'overdue' : 'upcoming';
+}
+
 export type TaskDraft = Pick<
   Task,
   'title' | 'priority' | 'dueDate' | 'expectedSessions' | 'description' | 'tags'

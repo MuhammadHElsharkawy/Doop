@@ -222,7 +222,11 @@
           }
         </div>
       </div>
-      @if (tasks.view().sort === 'manual' && !tasks.canMove()) {
+      @if (
+        tasks.view().sort === 'manual' &&
+        !tasks.canMove() &&
+        grouped().pending.length
+      ) {
         <p class="text-muted" role="status">{{ text().manualFiltered }}</p>
       }
       @if (moveError()) {
@@ -249,6 +253,7 @@
           {{ text().actionError }}
         </p>
       }
+      <span class="sr-only" role="status">{{ moveNotice() }}</span>
       @if (feedback(); as key) {
         <div class="task-feedback flex flex-wrap items-center gap-2">
           <span role="status">{{ text()[key] }}</span>
@@ -266,26 +271,35 @@
         </div>
       }
 
-      @if (grouped().pending.length || grouped().completed.length) {
+      @if (hasRows()) {
         <div class="task-list-frame">
-          @for (group of groups; track group) {
+          @for (group of groups(); track group) {
             @if (grouped()[group].length) {
               <details
-                #groupDisclosure
-                class="task-group"
+                class="task-group form-disclosure"
+                [attr.data-group]="group"
                 [open]="expanded()[group]"
-                (toggle)="setExpanded(group, groupDisclosure.open)"
               >
-                <summary>
-                  {{ text()[group] }}
-                  <bdi>({{ numbers().format(grouped()[group].length) }})</bdi>
+                <summary (click)="toggleGroup($event, group)">
+                  <svg
+                    viewBox="0 0 18 18"
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                  >
+                    <path d="M4.5 7 9 11.5 13.5 7" />
+                  </svg>
+                  <span>{{ text()[group] }}</span>
+                  <bdi>{{ numbers().format(grouped()[group].length) }}</bdi>
                 </summary>
                 <app-task-list
                   [tasks]="grouped()[group]"
                   [today]="tasks.today()"
                   [counts]="tasks.sessionCounts()"
                   [management]="true"
-                  [manual]="tasks.canMove()"
+                  [manual]="group === 'pending' && tasks.canMove()"
                   (move)="moveTask($event.task, $event.delta)"
                   [busy]="tasks.busy()"
                   (detailsRequested)="rememberOrigin($event)"

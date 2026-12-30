@@ -1,9 +1,13 @@
+import { TaskReorderDirective } from './task-reorder.directive';
 import { injectTaskText } from './task-messages';
 import {
   ChangeDetectionStrategy,
   Component,
   DOCUMENT,
   DestroyRef,
+  ElementRef,
+  viewChild,
+  afterEveryRender,
   computed,
   inject,
   input,
@@ -22,7 +26,7 @@ type TaskAction = { task: Task; trigger: HTMLButtonElement };
 
 @Component({
   selector: 'app-task-list',
-  imports: [RouterLink],
+  imports: [RouterLink, TaskReorderDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './task-list.component.html',
   styles: `
@@ -32,6 +36,77 @@ type TaskAction = { task: Task; trigger: HTMLButtonElement };
       align-items: center;
       column-gap: 0.625rem;
       padding: 0.375rem 0;
+    }
+    .task-row.manual-row {
+      grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) auto;
+    }
+    .manual-row {
+      position: relative;
+      scroll-margin-block: 4rem 8rem;
+    }
+    .order-handle {
+      touch-action: none;
+      user-select: none;
+      cursor: grab;
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      inline-size: 2.75rem;
+      block-size: 2.75rem;
+      border-radius: var(--radius-control);
+    }
+    .order-handle:hover,
+    .order-handle:focus-visible {
+      background: var(--hover);
+      color: var(--accent);
+    }
+    .manual-row:has([aria-disabled='true'].order-handle) {
+      pointer-events: none;
+    }
+    .sorting {
+      user-select: none;
+    }
+    .sorting .task-row {
+      pointer-events: none;
+    }
+    .task-row.dragging {
+      position: relative;
+      z-index: 2;
+      background: var(--raised);
+      box-shadow: var(--shadow-overlay);
+      border-radius: var(--radius-control);
+    }
+    .dragging .order-handle {
+      pointer-events: auto;
+      cursor: grabbing;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .sorting .task-row:not(.dragging) {
+        transition: translate var(--motion-detail) var(--motion-ease);
+      }
+    }
+    .order-picker:popover-open {
+      max-block-size: calc(100dvh - 2rem);
+      overflow: auto;
+      display: grid;
+      gap: 0.75rem;
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      inline-size: min(18rem, 100vw - 2rem);
+      padding: 1rem;
+      background: var(--raised);
+      color: var(--text);
+      border: 1px solid var(--control-border);
+      overflow-wrap: anywhere;
+      border-radius: var(--radius-control);
+      box-shadow: var(--shadow-overlay);
+    }
+    .order-picker select {
+      inline-size: 100%;
+      min-block-size: 2.75rem;
+      background: var(--raised);
+      border: 1px solid var(--control-border);
     }
     .completion-target {
       display: grid;
@@ -180,14 +255,91 @@ export class TaskListComponent {
         calendar: 'gregory',
       }),
   );
-  private readonly numbers = computed(
+  protected readonly numbers = computed(
     () => new Intl.NumberFormat(this.locale.language()),
   );
 
   protected readonly compact = signal(false);
+
+  private origins?: Map<Element, number>;
+
+  protected requestMove(task: Task, delta: number) {
+    if (!delta || this.busy() || !this.manual()) return;
+    // Capture the preview before the transaction. Angular keeps each row by task ID.
+    const list = this.rows().nativeElement;
+    const top = list.getBoundingClientRect().top;
+    this.origins = new Map(
+      Array.from(list.children, (row) => [
+        row,
+        row.getBoundingClientRect().top - top,
+      ]),
+    );
+    this.move.emit({ task, delta });
+  }
   protected readonly actionId = 'task-actions-' + ++nextTaskListId + '-';
 
+  protected readonly ordering = signal<Task | null>(null);
+  private readonly picker = viewChild<ElementRef<HTMLElement>>('picker');
+  private readonly rows = viewChild.required<ElementRef<HTMLElement>>('rows');
+
+  private opener?: HTMLButtonElement;
+
+  protected openOrder(event: MouseEvent, task: Task, index: number) {
+    const panel = this.picker()?.nativeElement;
+    if (event.defaultPrevented || this.busy() || !panel) return;
+    this.ordering.set(task);
+    this.opener = event.currentTarget as HTMLButtonElement;
+    panel.querySelector('select')!.selectedIndex = index;
+    panel.showPopover();
+  }
+  protected syncPicker(panel: HTMLElement, select: HTMLSelectElement) {
+    if (panel.matches(':popover-open')) {
+      select.focus();
+      return;
+    }
+    this.ordering.set(null);
+    const active = panel.ownerDocument.activeElement;
+    if (panel.contains(active) || active === panel.ownerDocument.body)
+      this.opener?.focus({ preventScroll: true });
+    this.opener = undefined;
+  }
+  protected applyPosition(panel: HTMLElement, target: number) {
+    const task = this.ordering();
+    panel.hidePopover();
+    this.opener?.focus({ preventScroll: true });
+    if (!task) return;
+    const source = this.tasks().indexOf(task);
+    if (source >= 0) this.requestMove(task, target - source);
+  }
+
   constructor() {
+    afterEveryRender(() => {
+      const origins = this.origins;
+      if (!origins || this.busy()) return;
+      this.origins = undefined;
+      const list = this.rows().nativeElement;
+      const rows = Array.from(list.children) as HTMLElement[];
+      for (const row of rows) row.style.removeProperty('translate');
+      if (
+        !this.manual() ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      )
+        return;
+      const top = list.getBoundingClientRect().top;
+      const motion = getComputedStyle(list);
+      const duration = parseFloat(motion.getPropertyValue('--motion-detail'));
+      const easing = motion.getPropertyValue('--motion-ease').trim();
+      for (const row of rows) {
+        const before = origins.get(row);
+        if (before === undefined) continue;
+        const delta = before - (row.getBoundingClientRect().top - top);
+        if (Math.abs(delta) < 1) continue;
+        row.animate(
+          [{ transform: 'translateY(' + delta + 'px)' }, { transform: 'none' }],
+          { duration, easing },
+        );
+      }
+    });
     const document = inject(DOCUMENT);
     const viewport = document.defaultView?.matchMedia('(width < 48rem)');
     if (!viewport || !('showPopover' in document.documentElement)) return;

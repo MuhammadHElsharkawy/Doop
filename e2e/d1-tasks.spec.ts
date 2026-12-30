@@ -59,6 +59,10 @@ test('legacy task preferences retain visible choices and discard hidden constrai
     search: 'Alpha',
     pending: true,
     completed: false,
+    overdue: true,
+    today: true,
+    upcoming: true,
+    undated: true,
   });
   await page.getByRole('searchbox').fill('');
   await expect(page.locator('a[data-task-id]')).toHaveCount(2);
@@ -79,10 +83,8 @@ test('Task metadata, manual order, and completion history survive a native porta
   const before = await links.allTextContents();
   const first = before[0];
   const second = before[1];
-  const move = page.getByRole('button', { name: 'Move down · ' + first });
-  const more = page.getByRole('button', { name: 'More actions · ' + first });
-  if (await more.isVisible()) await more.click();
-  await move.click();
+  const move = page.getByRole('button', { name: 'Reorder · ' + first });
+  await move.press('ArrowDown');
   const ordered = [second, first, before[2]];
   await expect(links).toHaveText(ordered);
   await page.reload();
@@ -110,6 +112,9 @@ test('Task metadata, manual order, and completion history survive a native porta
   await page
     .getByRole('button', { name: 'Mark complete · Alpha', exact: true })
     .click();
+  const completedGroup = page.locator('[data-group="completed"]');
+  await expect(completedGroup).not.toHaveAttribute('open');
+  await completedGroup.locator('summary').click();
   await expect(
     page.getByRole('button', { name: 'Reopen · Alpha' }),
   ).toBeVisible();
@@ -122,6 +127,7 @@ test('Task metadata, manual order, and completion history survive a native porta
   await page
     .getByRole('button', { name: 'Mark complete · Alpha', exact: true })
     .click();
+  await expect(completedGroup).toHaveAttribute('open', '');
   await expect(
     page.getByRole('button', { name: 'Reopen · Alpha' }),
   ).toBeVisible();
@@ -220,6 +226,43 @@ test('Task metadata, manual order, and completion history survive a native porta
   expect(equivalent).toBe(true);
 });
 
+test('manual handles cancel previews and support direct moves without moving filtered tasks', async ({
+  page,
+}) => {
+  await page.goto('/tasks');
+  for (const title of ['North', 'East', 'West']) await create(page, title);
+  await page.locator('#tasks-sort').click();
+  await page.getByRole('menuitemradio', { name: 'Manual' }).click();
+  const handles = page.locator('[data-reorder]');
+  const links = page.locator('a[data-task-id]');
+  await expect(handles).toHaveCount(3);
+  const original = await links.allTextContents();
+  const start = await handles.first().boundingBox();
+  const end = await handles.last().boundingBox();
+  if (!start || !end) throw new Error('Missing reorder target');
+  await page.mouse.move(start.x + 20, start.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 20, end.y + 20, { steps: 5 });
+  await expect(page.locator('.dragging')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(links).toHaveText(original);
+  await expect(page.locator('.order-picker')).toBeHidden();
+  await handles.first().press('Enter');
+  const position = page.locator('.order-picker select');
+  await expect(position).toBeFocused();
+  await position.selectOption({ index: 2 });
+  await page.locator('.order-picker button').first().click();
+  await expect(handles.last()).toBeFocused();
+  const moved = [original[1], original[2], original[0]];
+  await expect(links).toHaveText(moved);
+  await page.getByRole('searchbox').fill('East');
+  await expect(handles).toHaveCount(0);
+  await page.getByRole('searchbox').fill('');
+  await page.reload();
+  await expect(links).toHaveText(moved);
+});
+
 test('a silent peer order commit rejects a stale move and the refreshed order can be edited', async ({
   page,
   context,
@@ -232,15 +275,10 @@ test('a silent peer order commit rejects a stale move and the refreshed order ca
   await page.getByRole('menuitemradio', { name: /^Manual/ }).click();
   const rows = page.locator('a[data-task-id]');
   const [top, middle, bottom] = await rows.allTextContents();
-  const desktop = await page
-    .getByRole('button', { name: 'Move down · ' + top })
-    .isVisible();
   const moveDown = async (name: string) => {
-    if (!desktop)
-      await page
-        .getByRole('button', { name: 'More actions · ' + name })
-        .click();
-    await page.getByRole('button', { name: 'Move down · ' + name }).click();
+    await page
+      .getByRole('button', { name: 'Reorder · ' + name })
+      .press('ArrowDown');
   };
   await moveDown(top);
   await expect(rows).toHaveText([middle, top, bottom]);

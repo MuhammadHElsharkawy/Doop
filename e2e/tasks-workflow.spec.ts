@@ -28,6 +28,9 @@ test('search composes with status and automatic ordering, and group state surviv
   const completed = page.locator('details').filter({
     has: page.locator('summary').getByText('Completed', { exact: false }),
   });
+  await expect(completed).not.toHaveAttribute('open');
+  await completed.locator('summary').press('Enter');
+  await expect(completed).toHaveAttribute('open', '');
   await completed.locator('summary').press('Enter');
   await expect(completed).not.toHaveAttribute('open');
   await page.getByRole('searchbox', { name: 'Search tasks' }).fill('REVIEW');
@@ -240,12 +243,12 @@ test('Arabic Tasks search and groups fit the narrow viewport', async ({
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await page
     .locator('summary')
-    .filter({ hasText: 'قيد الانتظار' })
+    .filter({ hasText: 'بدون تاريخ استحقاق' })
     .press('Enter');
   await expect(page.getByRole('link', { name: 'مراجعة Sprint' })).toBeHidden();
   await page
     .locator('summary')
-    .filter({ hasText: 'قيد الانتظار' })
+    .filter({ hasText: 'بدون تاريخ استحقاق' })
     .press('Enter');
   const clear = page.getByRole('button', { name: 'مسح البحث' });
   await clear.press('Enter');

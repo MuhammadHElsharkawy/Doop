@@ -9,6 +9,7 @@ import {
   isOverdue,
   selectOverviewWorkload,
   selectTasks,
+  taskGroup,
   selectTodayTasks,
   validateTaskDraft,
 } from './task-rules';
@@ -77,6 +78,33 @@ const task = (id: string, values: Partial<Task> = {}): Task => ({
   ...values,
 });
 const yesterday = day('2026-06-01');
+
+it('groups by local day independently of automatic sort and keeps completed separate', () => {
+  const rows = [
+    task('late', { dueDate: yesterday }),
+    task('due', { dueDate: today }),
+    task('future', { dueDate: day('2026-06-03') }),
+    task('none'),
+    task('done', { status: 'completed', completedAt: now, dueDate: yesterday }),
+  ];
+  for (const sort of ['dueDate', 'priority', 'created'] as const) {
+    expect(rows.map((row) => taskGroup(row, today, sort))).toEqual([
+      'overdue',
+      'today',
+      'upcoming',
+      'undated',
+      'completed',
+    ]);
+  }
+  expect(rows.map((row) => taskGroup(row, today, 'manual'))).toEqual([
+    'pending',
+    'pending',
+    'pending',
+    'pending',
+    'completed',
+  ]);
+  expect(taskGroup(rows[1], day('2026-06-03'), 'priority')).toBe('overdue');
+});
 
 it('filters and sorts tasks with due dates, priorities, and timestamps', () => {
   const records = [
