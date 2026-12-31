@@ -21,45 +21,23 @@ export function overviewActions(page: Page) {
   return page.getByRole('button', { name: /^(Quick Actions|إجراءات سريعة)$/ });
 }
 
-function moreTaskActions(page: Page, title: string, language = 'en') {
-  const label = language === 'ar' ? 'المزيد من الإجراءات' : 'More actions';
-  return page.getByRole('button', { name: label + ' · ' + title, exact: true });
-}
-
-function rowAction(page: Page, action: string, title: string) {
-  return page.getByRole('button', {
-    name: action + ' · ' + title,
-    exact: true,
-  });
-}
-
 export async function taskRowAction(
   page: Page,
   action: 'Edit' | 'Delete' | 'تعديل' | 'حذف',
   title: string,
 ) {
-  await page
-    .getByRole('link', { name: title, exact: true })
-    .waitFor({ state: 'visible' });
-  const more = moreTaskActions(
-    page,
-    title,
-    ['تعديل', 'حذف'].includes(action) ? 'ar' : 'en',
-  );
-  if (
-    (await more.isVisible()) &&
-    (await more.getAttribute('aria-expanded')) !== 'true'
-  ) {
-    await more.click();
-  }
-  return rowAction(page, action, title);
+  await page.getByRole('link', { name: title, exact: true }).click();
+  const panel = page.locator('app-task-details');
+  await panel.getByRole('heading', { name: title, exact: true }).waitFor();
+  return panel.getByRole('button', { name: action, exact: true });
 }
 
 export async function taskRowInvoker(
   page: Page,
-  action: 'Edit' | 'Delete',
+  _action: 'Edit' | 'Delete',
   title: string,
 ) {
-  const more = moreTaskActions(page, title);
-  return (await more.isVisible()) ? more : rowAction(page, action, title);
+  const link = page.getByRole('link', { name: title, exact: true });
+  await link.waitFor({ state: 'visible' });
+  return link;
 }

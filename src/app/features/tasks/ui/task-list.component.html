@@ -33,7 +33,13 @@
 }
 <ul class="record-list" role="list" #rows>
   @for (task of tasks(); track task.id) {
-    <li class="task-row" [class.manual-row]="manual()">
+    <li
+      class="task-row"
+      [class.manual-row]="manual()"
+      [class.completed-row]="task.status === 'completed'"
+      [attr.data-task-row]="task.id"
+      (animate.leave)="leaveRow.emit($event)"
+    >
       @if (manual()) {
         <button
           type="button"
@@ -76,133 +82,90 @@
         "
         (click)="toggleCompletion.emit({ task, trigger: toggle })"
       >
-        <span aria-hidden="true">{{
-          task.status === 'completed' ? '✓' : ''
-        }}</span>
-      </button>
-      <div class="min-w-0">
-        @if (management()) {
-          <h2 class="task-name">
-            <a
-              class="task-title-link"
-              [routerLink]="['/tasks', task.id]"
-              scroll="manual"
-              (click)="requestDetails($event, task.id)"
-              [state]="{ fromTaskList: true }"
-              [attr.data-task-id]="task.id"
-              ><bdi>{{ task.title }}</bdi></a
-            >
-          </h2>
-        } @else {
-          <h3 class="task-name">
-            <a
-              class="task-title-link"
-              [routerLink]="['/tasks', task.id]"
-              (click)="requestDetails($event, task.id)"
-              [state]="{ fromOverview: true }"
-              [attr.data-task-id]="task.id"
-              ><bdi>{{ task.title }}</bdi></a
-            >
-          </h3>
-        }
-        <div class="task-details">
-          <span class="task-priority" [attr.data-priority]="task.priority"
-            >{{ text().priority }} · {{ text()[task.priority] }}</span
-          >
-          @if (management()) {
-            @for (tag of task.tags ?? []; track tag) {
-              <span
-                ><bdi>{{ tag }}</bdi></span
-              >
-            }
-          }
-          @if (task.dueDate; as date) {
-            <span
-              >{{ text().dueDate }} ·
-              <time [attr.datetime]="date">{{ dateLabel(date) }}</time></span
-            >
-          }
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 22 22"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+        >
+          <circle cx="11" cy="11" r="10" />
           @if (task.status === 'completed') {
-            <span>{{ text().completed }}</span>
-          } @else if (isOverdue(task, today())) {
-            <span class="task-error">{{ text().overdue }}</span>
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M6.5 11 9.5 14 15.5 8"
+            />
           }
-          @if (
-            management() &&
-            (task.expectedSessions !== null || counts()?.get(task.id))
-          ) {
-            <span>{{ progress(task) }}</span>
+        </svg>
+      </button>
+      <div class="row-body">
+        <h2 class="task-name">
+          <a
+            class="task-title-link"
+            [routerLink]="['/tasks', task.id]"
+            scroll="manual"
+            (click)="requestDetails($event, task.id)"
+            [state]="{ fromTaskList: true }"
+            [attr.data-task-id]="task.id"
+            [attr.aria-describedby]="actionId + 'meta-' + task.id"
+            ><bdi>{{ task.title }}</bdi></a
+          >
+        </h2>
+        @let late = isOverdue(task, today());
+        @let date = task.dueDate;
+        @let dated = date && showDate();
+        <div
+          class="task-details"
+          [id]="actionId + 'meta-' + task.id"
+          [class.dated]="dated"
+        >
+          <span class="task-priority" [attr.data-priority]="task.priority">{{
+            text().priorityLabel.replace('{level}', text()[task.priority])
+          }}</span>
+          @if (date) {
+            <span
+              class="task-date"
+              [class.sr-only]="!dated"
+              [class.task-error]="late"
+            >
+              @if (late) {
+                <span class="sr-only">{{ text().overdue }} · </span>
+              }
+              <time [attr.datetime]="date">{{ dateLabel(date) }}</time>
+            </span>
+          }
+          @if (task.expectedSessions !== null || counts()?.get(task.id)) {
+            <span class="session-progress">{{ progress(task) }}</span>
+          }
+          @for (tag of task.tags ?? []; track tag) {
+            <span class="row-tag"
+              ><bdi>{{ tag }}</bdi></span
+            >
           }
         </div>
+        <svg
+          class="details-chevron"
+          aria-hidden="true"
+          viewBox="0 0 18 18"
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+        >
+          <path
+            class="desktop-path"
+            d="M6.75 3.75 12 9 6.75 14.25"
+            stroke-width="1.65"
+          />
+          <path
+            class="mobile-path"
+            d="M7 4.333333 11.666667 9 7 13.666667"
+            stroke-width="1.6"
+          />
+        </svg>
       </div>
-      @if (management()) {
-        <div class="task-row-actions">
-          @let menuId = actionId + $index;
-          @let mobile = compact();
-          <button
-            #more
-            class="task-more"
-            type="button"
-            [hidden]="!mobile"
-            [disabled]="busy()"
-            [attr.aria-label]="text().moreActions + ' · ' + task.title"
-            [attr.aria-controls]="menuId"
-            aria-expanded="false"
-            [attr.popovertarget]="menuId"
-          >
-            <span aria-hidden="true">…</span>
-          </button>
-          <div
-            #panel
-            class="task-secondary"
-            [id]="menuId"
-            [attr.popover]="mobile ? 'auto' : null"
-            [attr.role]="mobile ? 'group' : null"
-            [attr.tabindex]="mobile ? -1 : null"
-            [attr.aria-label]="mobile ? text().moreActions : null"
-            (toggle)="placeActions(panel, more)"
-            (focusout)="dismissActions(panel, $event.relatedTarget)"
-            (keydown.escape)="dismissActions(panel); mobile && more.focus()"
-          >
-            <button
-              #editButton
-              class="task-button"
-              type="button"
-              [disabled]="busy()"
-              [attr.aria-label]="text().edit + ' · ' + task.title"
-              (click)="
-                invokeAction(
-                  'edit',
-                  task,
-                  editButton,
-                  mobile ? more : undefined,
-                  panel
-                )
-              "
-            >
-              {{ text().edit }}
-            </button>
-            <button
-              #removeButton
-              class="task-button task-danger"
-              type="button"
-              [disabled]="busy()"
-              [attr.aria-label]="text().delete + ' · ' + task.title"
-              (click)="
-                invokeAction(
-                  'remove',
-                  task,
-                  removeButton,
-                  mobile ? more : undefined,
-                  panel
-                )
-              "
-            >
-              {{ text().delete }}
-            </button>
-          </div>
-        </div>
-      }
     </li>
   }
 </ul>

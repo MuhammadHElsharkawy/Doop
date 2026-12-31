@@ -10,7 +10,7 @@ for (const [width, appearance, language] of [
   [390, 'dark', 'en'],
 ] as const) {
   test(
-    'mobile More actions ' + [width, appearance, language].join(' '),
+    'mobile row and Details actions ' + [width, appearance, language].join(' '),
     async ({ page, hasTouch }, testInfo) => {
       await page.setViewportSize({ width, height: 820 });
       await page.addInitScript(
@@ -29,26 +29,24 @@ for (const [width, appearance, language] of [
       await form.getByRole('button', { name: add }).click();
 
       const link = page.getByRole('link', { name: title, exact: true });
-      const more = page.getByRole('button', {
-        name: (ar ? 'المزيد من الإجراءات' : 'More actions') + ' · ' + title,
-        exact: true,
-      });
+      await expect(page.locator('.task-row-actions,.task-more')).toHaveCount(0);
+      const panel = page.locator('app-task-details');
       const complete = page.getByRole('button', {
         name: (ar ? 'وضع علامة مكتملة' : 'Mark complete') + ' · ' + title,
         exact: true,
       });
-      const edit = page.getByRole('button', {
-        name: (ar ? 'تعديل' : 'Edit') + ' · ' + title,
+      const edit = panel.getByRole('button', {
+        name: ar ? 'تعديل' : 'Edit',
         exact: true,
       });
-      const remove = page.getByRole('button', {
-        name: (ar ? 'حذف' : 'Delete') + ' · ' + title,
+      const remove = panel.getByRole('button', {
+        name: ar ? 'حذف' : 'Delete',
         exact: true,
       });
       await expect(link).toBeVisible();
       await expect(edit).toBeHidden();
       await expect(remove).toBeHidden();
-      for (const target of [link, more, complete]) {
+      for (const target of [link, complete]) {
         const bounds = await target.boundingBox();
         expect(bounds?.width).toBeGreaterThanOrEqual(minimumTarget);
         expect(bounds?.height).toBeGreaterThanOrEqual(minimumTarget);
@@ -69,11 +67,17 @@ for (const [width, appearance, language] of [
         path: testInfo.outputPath('mobile-task-row.png'),
       });
 
-      await more.press('Enter');
+      await link.press('Enter');
+      await expect(
+        panel.getByRole('heading', { name: title, exact: true }),
+      ).toBeVisible();
+      await edit.focus();
       await expect(edit).toBeFocused();
-      await expect(more).toHaveAttribute('aria-expanded', 'true');
       await edit.press('Tab');
       await expect(remove).toBeFocused();
+      await remove.evaluate((element) =>
+        element.scrollIntoView({ block: 'center', behavior: 'instant' }),
+      );
       const bounds = await remove.boundingBox();
       expect(bounds?.height).toBeGreaterThanOrEqual(minimumTarget);
       expect(bounds?.x).toBeGreaterThanOrEqual(0);
@@ -98,7 +102,7 @@ for (const [width, appearance, language] of [
           };
           const foreground = luminance(getComputedStyle(button).color);
           const background = luminance(
-            getComputedStyle(button.parentElement!).backgroundColor,
+            getComputedStyle(button).backgroundColor,
           );
           return (
             (Math.max(foreground, background) + 0.05) /
@@ -110,19 +114,18 @@ for (const [width, appearance, language] of [
       await page.screenshot({
         path: testInfo.outputPath('mobile-task-actions.png'),
       });
-      await remove.press('Escape');
-      await expect(more).toBeFocused();
-      await expect(more).toHaveAttribute('aria-expanded', 'false');
-
-      await more.click();
-      await expect(edit).toBeFocused();
-      await page.getByRole('searchbox').click();
-      await expect(more).toHaveAttribute('aria-expanded', 'false');
-      await expect(page.getByRole('searchbox')).toBeFocused();
-
-      if (hasTouch) await more.tap();
-      else await more.click();
-      await expect(edit).toBeFocused();
+      const back = panel.getByRole('button', {
+        name: ar ? 'العودة إلى المهام' : 'Back to Tasks',
+        exact: true,
+      });
+      await back.click();
+      await expect(link).toBeFocused();
+      const chevron = page.locator('.details-chevron');
+      const icon = await chevron.boundingBox();
+      if (!icon) throw new Error('Missing details arrow');
+      if (hasTouch) await page.touchscreen.tap(icon.x + 8, icon.y + 8);
+      else await page.mouse.click(icon.x + 8, icon.y + 8);
+      await expect(edit).toBeVisible();
       await edit.press('Enter');
       const editor = page.getByRole('dialog', {
         name: ar ? 'تعديل المهمة' : 'Edit task',
@@ -133,8 +136,8 @@ for (const [width, appearance, language] of [
       await editor
         .getByRole('button', { name: ar ? 'إلغاء' : 'Cancel', exact: true })
         .click();
-      await expect(more).toBeFocused();
-      await more.click();
+      await expect(link).toBeFocused();
+      await link.press('Enter');
       await remove.press('Enter');
       const confirm = page.getByRole('dialog', {
         name: ar ? 'حذف المهمة' : 'Delete task',
@@ -146,7 +149,7 @@ for (const [width, appearance, language] of [
         }),
       ).toBeFocused();
       await page.keyboard.press('Escape');
-      await expect(more).toBeFocused();
+      await expect(link).toBeFocused();
       await expect(link).toBeVisible();
 
       await link.press('Enter');

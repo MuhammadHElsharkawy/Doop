@@ -1,5 +1,12 @@
+import type { TaskDetailsComponent } from './task-details.component';
+import {
+  collapseTask,
+  revealRow,
+  animateReceipt,
+} from '../../../shared/ui/overview-motion';
 import { injectTaskText } from '../ui/task-messages';
 import {
+  type AnimationCallbackEvent,
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
@@ -220,6 +227,10 @@ export class TasksPageComponent {
   protected readonly deleting = signal(false);
   protected readonly deleteError = signal(false);
   protected readonly actionError = signal(false);
+  protected readonly failedToggle = signal<{
+    task: Task;
+    trigger: HTMLElement;
+  } | null>(null);
   protected readonly detailsOpen = signal(false);
   protected readonly feedback = signal<
     | 'saved'
@@ -271,7 +282,14 @@ export class TasksPageComponent {
     this.detailsOpen.set(true);
   }
 
-  protected detailsClosed(): void {
+  protected detailsClosed(
+    details: TaskDetailsComponent,
+    editor: TaskEditorComponent,
+    confirmation: DialogComponent,
+    cancel: HTMLButtonElement,
+  ): void {
+    const action = details.requestedAction;
+    const id = details.taskId();
     this.returningToList = true;
     this.detailsOpen.set(false);
     afterNextRender(
@@ -284,7 +302,41 @@ export class TasksPageComponent {
           ),
         ).find((link) => link.dataset['taskId'] === this.originTaskId);
         this.document.defaultView?.scrollTo(0, this.restoreScroll);
-        (origin ?? list).focus({ preventScroll: true });
+        const trigger = origin ?? list;
+        trigger.focus({ preventScroll: true });
+        const task =
+          action &&
+          this.tasks.available().find((row) => row.id === id && !row.deletedAt);
+        if (task && action === 'edit') editor.open(trigger, task);
+        if (task && action === 'delete')
+          this.askDelete(task, trigger, confirmation, cancel);
+      },
+      { injector: this.injector },
+    );
+  }
+
+  // Only a confirmed write arms row motion. A disappearing group owns its last row.
+  private departure?: HTMLElement;
+  private leaving?: Animation;
+  protected readonly animateReceipt = animateReceipt;
+
+  protected leaveRow(event: AnimationCallbackEvent): void {
+    const target = event.target as HTMLElement;
+    if (!this.departure || !target.contains(this.departure)) {
+      event.animationComplete();
+      return;
+    }
+    this.departure = undefined;
+    // A task may already have a new row in the other status group.
+    target.setAttribute('aria-hidden', 'true');
+    this.leaving = collapseTask(event);
+  }
+
+  private reveal(id: string): void {
+    afterNextRender(
+      () => {
+        if (!this.detailsOpen())
+          revealRow(this.listContext().nativeElement, 'task', id);
       },
       { injector: this.injector },
     );
@@ -292,10 +344,14 @@ export class TasksPageComponent {
 
   protected async toggle(task: Task, trigger: HTMLElement): Promise<void> {
     const complete = task.status === 'pending';
+    this.failedToggle.set(null);
     this.actionError.set(false);
     try {
       const changed = await this.tasks.changeCompletion(task, complete);
       if (changed) {
+        this.leaving?.finish();
+        this.departure = trigger.closest('li') ?? undefined;
+        this.reveal(changed.id);
         this.undoable.set(
           complete ? { task: changed, kind: 'complete' } : null,
         );
@@ -306,6 +362,7 @@ export class TasksPageComponent {
         }
       }
     } catch {
+      this.failedToggle.set({ task, trigger });
       this.actionError.set(true);
     }
     this.focusAfterChange(trigger);
@@ -365,6 +422,7 @@ export class TasksPageComponent {
   protected async undo(): Promise<void> {
     const operation = this.undoable();
     if (!operation || this.tasks.busy()) return;
+    this.failedToggle.set(null);
     this.actionError.set(false);
     try {
       const restored =
@@ -375,6 +433,8 @@ export class TasksPageComponent {
               false,
               operation.task,
             );
+      this.leaving?.finish();
+      if (restored) this.reveal(restored.id);
       this.undoable.set(null);
       this.feedback.set(
         operation.kind === 'delete'
@@ -404,9 +464,19 @@ export class TasksPageComponent {
     cancel.focus();
   }
 
+  protected deleteClosed(): void {
+    const deleted = this.removing();
+    this.removing.set(null);
+    // A modal dialog makes the Undo control inert until its closing transition finishes.
+    const operation = this.undoable();
+    if (operation?.kind === 'delete' && operation.task.id === deleted?.id)
+      this.focusAfterChange(undefined, true);
+  }
+
   protected async confirmDelete(dialog: DialogComponent): Promise<void> {
     const task = this.removing();
     if (!task || this.deleting()) return;
+    this.failedToggle.set(null);
     this.deleting.set(true);
     this.deleteError.set(false);
     this.actionError.set(false);
@@ -415,7 +485,6 @@ export class TasksPageComponent {
       this.undoable.set({ task: deleted, kind: 'delete' });
       dialog.close();
       this.feedback.set('deleted');
-      this.focusAfterChange(undefined, true);
     } catch {
       this.deleteError.set(true);
     } finally {
@@ -423,7 +492,9 @@ export class TasksPageComponent {
     }
   }
 
-  protected onSaved(): void {
+  protected onSaved(id: string): void {
+    this.failedToggle.set(null);
+    this.reveal(id);
     this.actionError.set(false);
     if (!this.undoable()) this.feedback.set('saved');
   }

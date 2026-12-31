@@ -1,6 +1,5 @@
 :host {
   display: block;
-  --overview-rule: light-dark(#dce4da, #3b4144);
   --overview-panel-border: light-dark(#d9e1d6, #3b4144);
   --overview-circle: light-dark(#657f6f, #87948e);
   --overview-overdue: light-dark(#823c31, #f2a5ae);

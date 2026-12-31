@@ -249,13 +249,27 @@
         </div>
       }
       @if (actionError()) {
-        <p class="notice task-error mb-3" role="alert">
-          {{ text().actionError }}
-        </p>
+        <div class="notice task-error mb-3 flex flex-wrap items-center gap-2">
+          <p role="alert">{{ text().actionError }}</p>
+          @if (failedToggle(); as failed) {
+            <button
+              type="button"
+              class="task-button"
+              [disabled]="tasks.busy()"
+              (click)="toggle(failed.task, failed.trigger)"
+            >
+              {{ text().retryUpdate }}
+            </button>
+          }
+        </div>
       }
       <span class="sr-only" role="status">{{ moveNotice() }}</span>
       @if (feedback(); as key) {
-        <div class="task-feedback flex flex-wrap items-center gap-2">
+        <div
+          class="task-feedback flex flex-wrap items-center gap-2"
+          (animate.enter)="animateReceipt($event, true)"
+          (animate.leave)="animateReceipt($event, false)"
+        >
           <span role="status">{{ text()[key] }}</span>
           @if (undoable()) {
             <button
@@ -277,6 +291,7 @@
             @if (grouped()[group].length) {
               <details
                 class="task-group form-disclosure"
+                (animate.leave)="leaveRow($event)"
                 [attr.data-group]="group"
                 [open]="expanded()[group]"
               >
@@ -298,21 +313,13 @@
                   [tasks]="grouped()[group]"
                   [today]="tasks.today()"
                   [counts]="tasks.sessionCounts()"
-                  [management]="true"
+                  [showDate]="group !== 'today'"
                   [manual]="group === 'pending' && tasks.canMove()"
                   (move)="moveTask($event.task, $event.delta)"
                   [busy]="tasks.busy()"
                   (detailsRequested)="rememberOrigin($event)"
                   (toggleCompletion)="toggle($event.task, $event.trigger)"
-                  (edit)="editor.open($event.trigger, $event.task)"
-                  (remove)="
-                    askDelete(
-                      $event.task,
-                      $event.trigger,
-                      deleteDialog,
-                      cancelDelete
-                    )
-                  "
+                  (leaveRow)="leaveRow($event)"
                 />
               </details>
             }
@@ -333,15 +340,18 @@
   </div>
 </section>
 
-<router-outlet (activate)="detailsOpened()" (deactivate)="detailsClosed()" />
+<router-outlet
+  (activate)="detailsOpened()"
+  (deactivate)="detailsClosed($event, editor, deleteDialog, cancelDelete)"
+/>
 
-<app-task-editor #editor (saved)="onSaved()" />
+<app-task-editor #editor (saved)="onSaved($event)" />
 <app-dialog
   #deleteDialog
   [heading]="text().deleteTask"
   [closeLabel]="locale.text().close"
   [busy]="deleting()"
-  (closed)="removing.set(null)"
+  (closed)="deleteClosed()"
 >
   @if (removing(); as task) {
     <p class="task-name">

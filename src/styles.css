@@ -348,6 +348,11 @@ button {
   border-color: var(--danger);
 }
 
+app-overview-page,
+app-tasks-page {
+  --overview-rule: light-dark(#dce4da, #3b4144);
+}
+
 .task-list {
   border: 1px solid var(--border);
   background: var(--surface);

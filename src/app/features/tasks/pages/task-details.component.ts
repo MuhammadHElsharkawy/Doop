@@ -35,6 +35,8 @@ import {
   taskValueInput,
 } from '../../../core/domain/task-fields';
 
+type TaskAction = 'edit' | 'delete';
+
 type DetailsEditor =
   'title' | 'date' | 'priority' | 'estimate' | 'description' | 'tags';
 
@@ -290,7 +292,7 @@ class TaskDetailsContentComponent {
   readonly taskId = input<string>();
   readonly desktop = input.required<boolean>();
   readonly fromOverview = input(false);
-  readonly closed = output<void>();
+  readonly closed = output<TaskAction | void>();
   readonly detailsEdits = input.required<TaskDetailsEdits>();
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly titleTrigger =
@@ -515,7 +517,7 @@ class TaskDetailsContentComponent {
           [taskId]="taskId()"
           [detailsEdits]="edit"
           [fromOverview]="fromOverview()"
-          (closed)="close()"
+          (closed)="close(undefined, $event)"
         />
       </dialog>
     } @else {
@@ -525,7 +527,7 @@ class TaskDetailsContentComponent {
           [taskId]="taskId()"
           [detailsEdits]="edit"
           [fromOverview]="fromOverview()"
-          (closed)="close()"
+          (closed)="close(undefined, $event)"
         />
       </section>
     }
@@ -599,15 +601,22 @@ export class TaskDetailsComponent {
     );
   }
 
-  protected close(event?: Event): void {
+  // The list opens its existing editor or confirmation only after the route guard allows dismissal.
+  requestedAction?: TaskAction;
+
+  protected close(event?: Event, action?: TaskAction | void): void {
     event?.preventDefault();
     if (this.edit.waiting()) return;
+    this.requestedAction = action || undefined;
     const state = this.location.getState() as { fromTaskList?: boolean } | null;
     if (state?.fromTaskList || this.fromOverview()) this.location.back();
     else void this.router.navigate(['/tasks'], { replaceUrl: true });
   }
 
   mayLeave(): Promise<boolean> {
-    return this.edit.mayLeave();
+    return this.edit.mayLeave().then((allowed) => {
+      if (!allowed) this.requestedAction = undefined;
+      return allowed;
+    });
   }
 }

@@ -2,6 +2,17 @@
   display: block;
 }
 
+.detail-actions {
+  margin-block-start: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  scroll-margin-block-end: calc(var(--dock-height) + 1rem);
+}
+.detail-actions button {
+  min-inline-size: 2.75rem;
+}
+
 .details-header {
   display: flex;
   align-items: center;

@@ -490,6 +490,26 @@
     </div>
   }
 
+  @if (!fromOverview()) {
+    <div class="detail-actions">
+      <button
+        type="button"
+        class="task-button"
+        [disabled]="tasks.busy() || edit.waiting()"
+        (click)="closed.emit('edit')"
+      >
+        {{ text().edit }}
+      </button>
+      <button
+        type="button"
+        class="task-button task-danger"
+        [disabled]="tasks.busy() || edit.waiting()"
+        (click)="closed.emit('delete')"
+      >
+        {{ text().delete }}
+      </button>
+    </div>
+  }
   @if (record.status === 'pending') {
     <a
       class="task-button task-primary focus-action"
